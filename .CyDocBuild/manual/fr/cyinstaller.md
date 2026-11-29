@@ -5,7 +5,7 @@ description: Construire les distributions en mode GitHub, migrer les données et
 section: Installation et mises à jour
 parent: updates
 order: 80
-sourceRevision: 3
+sourceRevision: 4
 previous: updates
 next: configuration
 ---
@@ -13,6 +13,12 @@ next: configuration
 Le manifeste `.cyinstaller/cyinstaller.json` conserve l’identité permanente `mrmybal.cycolabconnect` et le dépôt public de distribution `MrMybal/CyColabConnect`. La version 0.4.0 déclare explicitement `"signing": {"mode": "github"}`. CyInstaller consulte les releases par HTTPS et vérifie leurs empreintes SHA-256. Ce mode ne fournit pas de signature cryptographique de l’éditeur ; le contrôle du dépôt permet aussi de remplacer les empreintes publiées.
 
 Windows x64 et Linux x64 (Ubuntu 24.04 / glibc 2.39+) disposent de binaires natifs, d’installateurs hors ligne et d’archives portables complètes. Linux propose également un paquet Debian. Les lanceurs depuis les sources restent disponibles pour macOS.
+
+## Choisir le dossier d’installation {#installation-folder}
+
+Le setup Windows propose `%LOCALAPPDATA%/Programs/CyColabConnect` ; le `.run` Linux propose `~/.local/opt/CyColabConnect`. Le dossier final porte le vrai nom du produit, sans suffixe d’installateur. Les deux permettent de choisir une autre destination accessible en écriture avec les droits nécessaires. Program Files n’est pas imposé. Le paquet Debian utilise son emplacement fixe géré par le paquet, `/opt/mrmybal.cycolabconnect` ; choisissez le `.run` ou le portable pour personnaliser le dossier du programme.
+
+Changer cette valeur par défaut ne déplace pas une installation existante : les mises à jour gardent son emplacement enregistré. Ne renommez pas les dossiers installés et ne modifiez pas les reçus ou le registre. Pour déplacer une installation, sauvegardez les données, fermez l’application, utilisez son propre désinstalleur en conservant `config,data`, puis réinstallez dans un dossier disponible. Si la cible est occupée, terminez d’abord la désinstallation ou migration prise en charge ; n’ajoutez pas de suffixe pour contourner le refus. Le déplacement d’une copie portable complète reste une opération distincte prise en charge.
 
 ## Construire une release en mode GitHub {#construire-une-release-signee}
 

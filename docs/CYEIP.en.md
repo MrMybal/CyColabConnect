@@ -7,7 +7,9 @@ Start ColabConnect and sign in to Google in its interface. The bridge at
 notebooks, kernels and runtimes. Accelerators and quotas belong to the connected
 Google account. Code runs on Colab; local projects stay in `~/.colabconnect/notebooks`.
 
-## Connect a C++ application {#raccorder-une-application-c}
+<a id="raccorder-une-application-c"></a>
+
+## Connect a C++ application
 
 Copy `integrations/cyeip/ColabConnect.h` into your application and link
 `CyEIP::Peer`. Create a runtime **dedicated to the bridge**, with identity
@@ -43,7 +45,9 @@ The client application never asks for the Google token. `GET /api/cyeip` and
 **Paramètres** show the endpoint, token path and capabilities. The endpoint uses
 the configured `COLABCONNECT_PORT`.
 
-## Capabilities 1.0 {#capacites-10}
+<a id="capacites-10"></a>
+
+## Capabilities 1.0
 
 | C++ contract | Capability | Purpose |
 | --- | --- | --- |
@@ -69,7 +73,9 @@ interrupt its predecessor. Disconnection cancels pending calls. Release runtimes
 after use to save compute units. Notebooks remain visible in the interface and
 can be deleted there.
 
-## Build the example {#compiler-lexemple}
+<a id="compiler-lexemple"></a>
+
+## Build the example
 
 With CyEIP and its dependencies already installed:
 
@@ -84,7 +90,9 @@ Use a compiler/runtime compatible with the one used to build CyEIP. To test
 against the test suite's fake Colab, set `COLABCONNECT_CYEIP_TEST_CLIENT` to this
 executable's path and run `uv run pytest tests/test_cyeip_bridge.py` in `backend`.
 
-## Current scope {#portee-actuelle}
+<a id="portee-actuelle"></a>
+
+## Current scope
 
 The bridge implements the CyEIP v1 binary protocol and the unary capabilities
 above. Session resumption is explicitly disabled. BLOB resources, CyEIP network

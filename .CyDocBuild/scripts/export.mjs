@@ -46,13 +46,14 @@ for (const [source, target] of [
 await writeFile(join(output, 'DocData/cydoc-version.json'), JSON.stringify({ version: '0.2.0', repository: 'https://github.com/MrMybal/CyDoc', commit: '9837f815cdaa67e3206f68e15d04f4700f040dbf', archiveSha256: expected }, null, 2) + '\n');
 
 // Existing Markdown addresses remain usable. Their content comes from the same
-// authored pages as the reader; explicit CyDoc anchors are removed for GitHub.
+// authored pages as the reader; render explicit anchors as GitHub-compatible HTML.
 for (const locale of ['en', 'fr']) {
   for (const [id, filename] of [['cyeip', 'CYEIP'], ['cyinstaller', 'CYINSTALLER']]) {
     const { metadata, body } = readFrontmatter(await readFile(join(workspace, 'manual', locale, `${id}.md`), 'utf8'));
     const link = `../Documentation/Documentation.html#/${locale}/${id}`;
     const reader = locale === 'fr' ? `Lire dans le [manuel interactif](${link}).` : `Read in the [interactive manual](${link}).`;
-    await writeFile(join(root, 'docs', `${filename}.${locale}.md`), `# ${metadata.title}\n\n${reader}\n\n${body.trim().replace(/ \{#[^}]+\}(?=\n|$)/g, '')}\n`);
+    const markdown = body.trim().replace(/^(#{1,6} .+?) \{#([^}]+)\}$/gm, '<a id="$2"></a>\n\n$1');
+    await writeFile(join(root, 'docs', `${filename}.${locale}.md`), `# ${metadata.title}\n\n${reader}\n\n${markdown}\n`);
   }
 }
 console.log('Sidecar, notices, pinned CyDoc provenance and legacy Markdown guides exported.');

@@ -82,6 +82,8 @@ Google Drive mounting: approve access in the Google window, then close it or cli
 
 During shutdown, the tray shows **Fermeture en cours…** (Closing) and disables its commands. After editor saves, remaining network connections have five seconds to finish before cancellation.
 
+The setup keeps the folder name **CyColabConnect** and lets you choose its location. Defaults: `%LOCALAPPDATA%/Programs/CyColabConnect` on Windows and `~/.local/opt/CyColabConnect` for Linux `.run`. Existing installations keep their recorded path. The `.deb` has a fixed package-managed location; use `.run` or portable for a custom folder. See [installation folders](Documentation/Documentation.html#/en/cyinstaller/installation-folder).
+
 ### Linux and portable editions
 
 Linux x64 builds target Ubuntu 24.04 / glibc 2.39+. Use the `*-linux-x64-setup.run` installer or extract the complete `*-linux-x64-portable.zip`. Windows also has a `*-win-x64-portable.zip`. Portable data stays in `UserData/config` inside each extracted copy by default. Keep `_cyinstall` and the complete directory together. See [installation and portable migration](Documentation/Documentation.html#/en/quickstart/linux-portable).

@@ -8,7 +8,9 @@ mêmes notebooks, kernels et runtimes. Les accélérateurs et les quotas restent
 ceux du compte Google connecté. Le code s’exécute sur Colab, les projets locaux
 restent dans `~/.colabconnect/notebooks`.
 
-## Raccorder une application C++ {#raccorder-une-application-c}
+<a id="raccorder-une-application-c"></a>
+
+## Raccorder une application C++
 
 Copiez `integrations/cyeip/ColabConnect.h` dans votre application et liez
 `CyEIP::Peer`. Créez un runtime **dédié au pont**, avec l’identité
@@ -42,7 +44,9 @@ Le jeton se lit dans `~/.colabconnect/cyeip-token`, créé au premier lancement.
 `GET /api/cyeip` et Paramètres indiquent le point d’accès, le chemin du jeton et
 les capacités. Le point d’accès utilise le port `COLABCONNECT_PORT` configuré.
 
-## Capacités 1.0 {#capacites-10}
+<a id="capacites-10"></a>
+
+## Capacités 1.0
 
 | Contrat C++ | Capacité | Usage |
 |---|---|---|
@@ -68,7 +72,9 @@ qui le précède. La déconnexion annule les appels pendants. Libérez les runti
 à la fin pour économiser les unités de calcul. Les notebooks restent visibles
 dans l’interface et peuvent être supprimés depuis celle-ci.
 
-## Compiler l’exemple {#compiler-lexemple}
+<a id="compiler-lexemple"></a>
+
+## Compiler l’exemple
 
 Avec CyEIP et ses dépendances déjà installés :
 
@@ -84,7 +90,9 @@ CyEIP. Pour tester contre le faux Colab des tests, définissez
 `COLABCONNECT_CYEIP_TEST_CLIENT` au chemin de cet exécutable et lancez
 `uv run pytest tests/test_cyeip_bridge.py` dans `backend`.
 
-## Portée actuelle {#portee-actuelle}
+<a id="portee-actuelle"></a>
+
+## Portée actuelle
 
 Le pont implémente le protocole binaire CyEIP v1 et les capacités unaires ci-dessus.
 Il annonce explicitement une reprise de session désactivée. Les ressources BLOB,

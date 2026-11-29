@@ -81,6 +81,8 @@ Pour monter Google Drive, autorisez l’accès dans la fenêtre Google, puis fer
 
 Pendant la fermeture, le tray indique **Fermeture en cours…** et désactive ses commandes. Après l’enregistrement des cellules, les connexions réseau restantes disposent de cinq secondes avant leur annulation.
 
+L’installateur conserve le nom de dossier **CyColabConnect** et permet de choisir son emplacement. Par défaut : `%LOCALAPPDATA%/Programs/CyColabConnect` sous Windows et `~/.local/opt/CyColabConnect` pour le `.run` Linux. Une installation existante conserve son chemin enregistré. Le `.deb` utilise un emplacement fixe géré par le système ; choisissez le `.run` ou le portable pour un dossier personnalisé. Voir les [dossiers d’installation](Documentation/Documentation.html#/fr/cyinstaller/installation-folder).
+
 ### Linux et éditions portables
 
 Les binaires Linux x64 ciblent Ubuntu 24.04 / glibc 2.39+. Utilisez l’installateur `*-linux-x64-setup.run` ou extrayez le `*-linux-x64-portable.zip` entier. Windows dispose aussi d’un `*-win-x64-portable.zip`. Les données portables restent par défaut dans `UserData/config` de chaque copie extraite. Gardez `_cyinstall` et le dossier complet ensemble. Voir l’[installation et la migration portable](Documentation/Documentation.html#/fr/quickstart/linux-portable).

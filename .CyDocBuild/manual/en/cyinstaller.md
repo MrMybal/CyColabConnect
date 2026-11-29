@@ -5,7 +5,7 @@ description: Build GitHub-mode distributions, migrate data and verify installed 
 section: Installation and updates
 parent: updates
 order: 80
-revision: 3
+revision: 4
 previous: updates
 next: configuration
 ---
@@ -13,6 +13,12 @@ next: configuration
 The manifest `.cyinstaller/cyinstaller.json` keeps the permanent identity `mrmybal.cycolabconnect` and the public distribution repository `MrMybal/CyColabConnect`. Version 0.4.0 explicitly uses `"signing": {"mode": "github"}`. CyInstaller obtains releases over HTTPS and checks their SHA-256 hashes. This mode provides no publisher cryptographic signature; control of the repository also controls the published hashes.
 
 Windows x64 and Linux x64 (Ubuntu 24.04 / glibc 2.39+) have native binaries, offline installers and complete portable archives. Linux also has a Debian package. Source launchers remain available for macOS.
+
+## Choose the installation folder {#installation-folder}
+
+The Windows setup proposes `%LOCALAPPDATA%/Programs/CyColabConnect`; the Linux `.run` proposes `~/.local/opt/CyColabConnect`. The final folder is the real product name, without an installer suffix. Both let you choose another permitted, writable destination. Program Files is not mandatory. The Debian package uses its fixed package-managed `/opt/mrmybal.cycolabconnect` location; choose `.run` or the portable edition for a custom program folder.
+
+Changing this default does not move an existing installation: updates keep its recorded location. Do not rename installed folders or edit receipts/registry entries. To relocate one, back up the data, close the application, use its own uninstaller while keeping `config,data`, and reinstall into an available folder. If the target is occupied, finish the supported uninstall/migration first; do not add a suffix to bypass the refusal. Moving a complete portable copy remains a separate supported operation.
 
 ## Build a release in GitHub mode {#construire-une-release-signee}
 

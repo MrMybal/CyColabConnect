@@ -22,7 +22,7 @@
   },
   "install": {
     "scopes": ["user"], "default_scope": "user",
-    "default_dir": {"user": "{programs}/CyColabConnect"},
+    "default_dir": {"user": "{programs}/{app.name}"},
     "allow_custom_dir": true,
     "launch_after_install": true
   },

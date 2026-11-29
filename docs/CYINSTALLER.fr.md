@@ -6,6 +6,16 @@ Le manifeste `.cyinstaller/cyinstaller.json` conserve l’identité permanente `
 
 Windows x64 et Linux x64 (Ubuntu 24.04 / glibc 2.39+) disposent de binaires natifs, d’installateurs hors ligne et d’archives portables complètes. Linux propose également un paquet Debian. Les lanceurs depuis les sources restent disponibles pour macOS.
 
+<a id="installation-folder"></a>
+
+## Choisir le dossier d’installation
+
+Le setup Windows propose `%LOCALAPPDATA%/Programs/CyColabConnect` ; le `.run` Linux propose `~/.local/opt/CyColabConnect`. Le dossier final porte le vrai nom du produit, sans suffixe d’installateur. Les deux permettent de choisir une autre destination accessible en écriture avec les droits nécessaires. Program Files n’est pas imposé. Le paquet Debian utilise son emplacement fixe géré par le paquet, `/opt/mrmybal.cycolabconnect` ; choisissez le `.run` ou le portable pour personnaliser le dossier du programme.
+
+Changer cette valeur par défaut ne déplace pas une installation existante : les mises à jour gardent son emplacement enregistré. Ne renommez pas les dossiers installés et ne modifiez pas les reçus ou le registre. Pour déplacer une installation, sauvegardez les données, fermez l’application, utilisez son propre désinstalleur en conservant `config,data`, puis réinstallez dans un dossier disponible. Si la cible est occupée, terminez d’abord la désinstallation ou migration prise en charge ; n’ajoutez pas de suffixe pour contourner le refus. Le déplacement d’une copie portable complète reste une opération distincte prise en charge.
+
+<a id="construire-une-release-signee"></a>
+
 ## Construire une release en mode GitHub
 
 Téléchargez l’archive du moteur CyInstaller pour votre plateforme depuis la release de l’application, ou depuis la release amont si vous y avez accès. Contrôlez le téléchargement avec son `SHA256SUMS.txt` publié avant extraction. `.cyinstaller/engine-lock.json` fixe la version amont et les empreintes des fichiers CLI/UI ; le paquetage vérifie ces deux fichiers avant d’exécuter le moteur. Gardez les deux exécutables correspondants ensemble.
@@ -25,6 +35,8 @@ python scripts/assemble_release.py --engine <cyinstall> --version 0.4.0 out/v0.4
 
 `scripts/release.ps1` coordonne aussi l’assemblage ; son option explicite `-Publish` nécessite une CLI `gh` authentifiée. Publiez tous les installateurs, archives portables complètes, payloads de mise à jour, moteurs, `cyinstaller.json`, `update.json` et `SHA256SUMS.txt` générés. Une release en mode GitHub n’a pas de `update.json.sig`. Compilation et vérification s’effectuent localement ; GitHub Actions n’est pas nécessaire.
 
+<a id="migrer-une-archive-existante"></a>
+
 ## Migrer une archive existante
 
 1. Fermez l’ancienne application, ses exécutions, transferts et terminaux.
@@ -34,11 +46,15 @@ python scripts/assemble_release.py --engine <cyinstall> --version 0.4.0 out/v0.4
 
 Le dossier de données par défaut et les surcharges `COLABCONNECT_HOME` / `COLABCONNECT_NOTEBOOKS` restent inchangés. Un clone des sources utilise `git pull` et désactive les recherches automatiques. Ne fabriquez jamais de reçu d’installation. La désinstallation normale conserve les données ; pour nettoyer complètement le programme en gardant notebooks et réglages, utilisez `uninstall --clean --keep config,data` de CyInstaller et conservez une sauvegarde distincte.
 
+<a id="verification-migration"></a>
+
 ## Migrer une préversion Ed25519
 
 Les préversions locales 0.3.x ont adopté Ed25519. Leur updater normal doit refuser le catalogue 0.4.0 en mode GitHub sans signature. C’est une règle de confiance voulue, et non une absence de mise à jour ou une panne réseau. Une installation sous autorité racine a la même restriction. La version 0.4.0 établit une nouvelle installation en mode GitHub ; elle ne réinitialise pas la politique d’une installation existante.
 
 Après enregistrement et sauvegarde des données, fermez l’ancienne copie et utilisez son propre désinstalleur CyInstaller pour retirer le programme en conservant `config,data`. Installez ensuite 0.4.0 depuis le setup hors ligne officiel. Vous pouvez réutiliser le dossier du programme devenu vide. L’emplacement inchangé `~/.colabconnect` conserve notebooks et réglages. Gardez l’ancien installateur jusqu’à la vérification de la nouvelle copie. Ne supprimez pas les fichiers de confiance et ne copiez pas un nouveau reçu dans l’ancienne installation pour contourner sa politique.
+
+<a id="portable-migration"></a>
 
 ## Migrer une copie portable signée
 
@@ -46,15 +62,21 @@ Fermez l’ancienne copie portable et sauvegardez son dossier complet. Extrayez 
 
 Une copie déjà en mode GitHub se met ensuite à jour directement par son propre moteur `_cyinstall` ou son lanceur `CyInstallerUpdate` embarqué. Gardez `UserData/config` pour sa configuration et ses données ; le manifeste préserve le dossier `UserData` entier. Déplacez toujours le dossier portable complet.
 
+<a id="cycle-de-vie"></a>
+
 ## Cycle de vie
 
 Au démarrage géré, l’application appelle `startup` de son moteur local, puis `confirm` après initialisation. Le code 103 ouvre le relais de retour arrière. **Paramètres → Mises à jour → Ouvrir CyInstaller** transmet le vrai PID, `--wait-pid`, `--relaunch` et le port courant. CyInstaller ajoute `--cy-updated-from` à la relance. **Plus tard** laisse l’application ouverte.
 
 Le moteur choisit et vérifie la mise à jour, remplace les fichiers et conserve l’état de retour arrière. L’application enregistre les cellules et refuse la fermeture pendant le travail actif. Windows reçoit `WM_CLOSE` ; Linux reçoit SIGTERM. Après l’enregistrement, les vérifications périodiques s’arrêtent et la fermeture des connexions réseau restantes est limitée dans le temps. Actualisez l’onglet du navigateur après relance. Les recherches automatiques utilisent `check --auto` ; le bouton **Vérifier** omet `--auto`.
 
+<a id="verifications-avant-distribution"></a>
+
 ## Vérifications avant distribution
 
 Testez les vrais setups et archives portables, le refus d’une empreinte altérée, une mise à jour GitHub vers une version supérieure, la relance, la confirmation de démarrage, le retour arrière, les notebooks enregistrés et les réglages conservés. Testez deux copies portables indépendantes à côté d’une installation, y compris mise à jour et retour arrière après déplacement. Testez également le refus d’une mise à jour ordinaire du mode signé vers GitHub et la réinstallation explicite. Gardez les rapports privés hors des fichiers de release.
+
+<a id="linux-packaging"></a>
 
 ## Formats Linux et paquetage portable
 

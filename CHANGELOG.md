@@ -10,6 +10,7 @@
 - Notebook cell library, transfer tracking, authenticated CyEIP bridge and runtime observability.
 
 ### Changed
+- Keep installer destinations based on the real product name, with custom folder selection; refresh packaging without changing application binaries.
 - Adopt explicit GitHub verification using HTTPS and SHA-256 with the current CyInstaller 0.1.0 engine, without publisher signing keys.
 - Pin and verify native engine hashes before packaging; build and publish all distributions locally.
 - Preserve installation data paths and portable UserData across updates and rollback.

@@ -91,3 +91,14 @@ Inspect `backend/src/colabconnect/mcp_server.py` for live MCP schemas and
 `integrations/cyeip/ColabConnect.h` for public C++ contracts. Document usage and
 examples, not full implementation listings. Keep verification reports outside
 the human manual and search index.
+
+Release packaging uses the explicit GitHub verification policy in
+`.cyinstaller/cyinstaller.json` and the hash-pinned engine in `engine-lock.json`.
+Do not pass a publisher signing key. Native Debian E2E tests use
+`scripts/verify_debian.py --https-fixture /path/to/CyInstaller/tests/e2e_linux/github_fixture.py`
+with the official CyInstaller HTTPS test fixture. That test re-executes in private
+mount/network namespaces; its temporary TLS certificate is test transport data,
+never a publisher signing key or a release asset. Keep all test data and reports
+under ignored `build/` directories or the operating system's temporary test
+directory. It must not change the host trust store,
+network configuration, publisher APT sources, or an existing installation.

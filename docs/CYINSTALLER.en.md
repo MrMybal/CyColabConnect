@@ -6,6 +6,16 @@ The manifest `.cyinstaller/cyinstaller.json` keeps the permanent identity `mrmyb
 
 Windows x64 and Linux x64 (Ubuntu 24.04 / glibc 2.39+) have native binaries, offline installers and complete portable archives. Linux also has a Debian package. Source launchers remain available for macOS.
 
+<a id="installation-folder"></a>
+
+## Choose the installation folder
+
+The Windows setup proposes `%LOCALAPPDATA%/Programs/CyColabConnect`; the Linux `.run` proposes `~/.local/opt/CyColabConnect`. The final folder is the real product name, without an installer suffix. Both let you choose another permitted, writable destination. Program Files is not mandatory. The Debian package uses its fixed package-managed `/opt/mrmybal.cycolabconnect` location; choose `.run` or the portable edition for a custom program folder.
+
+Changing this default does not move an existing installation: updates keep its recorded location. Do not rename installed folders or edit receipts/registry entries. To relocate one, back up the data, close the application, use its own uninstaller while keeping `config,data`, and reinstall into an available folder. If the target is occupied, finish the supported uninstall/migration first; do not add a suffix to bypass the refusal. Moving a complete portable copy remains a separate supported operation.
+
+<a id="construire-une-release-signee"></a>
+
 ## Build a release in GitHub mode
 
 Download the platform's CyInstaller engine archive from the application release, or from the upstream release when you have access. Check the download against its published `SHA256SUMS.txt` before extracting it. `.cyinstaller/engine-lock.json` pins the upstream version and CLI/UI file hashes; packaging verifies both files before executing the engine. Keep the matching CLI and UI together.
@@ -25,6 +35,8 @@ python scripts/assemble_release.py --engine <cyinstall> --version 0.4.0 out/v0.4
 
 `scripts/release.ps1` also coordinates assembly; its explicit `-Publish` option requires an authenticated `gh` CLI. Publish every generated installer, complete portable archive, updater payload, engine archive, `cyinstaller.json`, `update.json` and `SHA256SUMS.txt`. A GitHub-mode release has no `update.json.sig`. All compilation and verification run locally; GitHub Actions is unnecessary.
 
+<a id="migrer-une-archive-existante"></a>
+
 ## Migrate an existing archive
 
 1. Close the old application, executions, transfers and terminals.
@@ -34,11 +46,15 @@ python scripts/assemble_release.py --engine <cyinstall> --version 0.4.0 out/v0.4
 
 The default data folder and `COLABCONNECT_HOME` / `COLABCONNECT_NOTEBOOKS` overrides remain unchanged. A source checkout uses `git pull` and disables automatic checks. Never manufacture an installation receipt. Normal uninstall keeps user data; for full program cleanup while keeping notebooks and settings, use CyInstaller's `uninstall --clean --keep config,data` and retain a separate backup.
 
+<a id="verification-migration"></a>
+
 ## Migrate an Ed25519 preview
 
 Local 0.3.x previews adopted Ed25519. Their normal updater must reject the unsigned GitHub-mode 0.4.0 catalog. This is an intentional trust rule, not an unavailable-update or network error. A root-authority installation has the same restriction. Version 0.4.0 starts a new GitHub-mode installation; it does not reset the verification policy of an existing installation.
 
 After saving and backing up your data, close the old copy and use its own CyInstaller uninstaller to remove the program while keeping `config,data`. Then install 0.4.0 from the official offline setup. Reuse the now-empty program folder if desired. The unchanged `~/.colabconnect` location preserves notebooks and settings. Keep the previous installer until the new copy is verified. Do not delete trust files or copy a new receipt into an old installation to bypass its policy.
+
+<a id="portable-migration"></a>
 
 ## Migrate a signed portable copy
 
@@ -46,15 +62,21 @@ Close the old portable copy and back up its entire folder. Extract the new `*-po
 
 Once a copy already uses GitHub mode, update it directly through its own `_cyinstall` engine or bundled `CyInstallerUpdate` launcher. Keep `UserData/config` as its configuration and data directory; the manifest preserves the entire `UserData` folder. Move the whole portable directory together.
 
+<a id="cycle-de-vie"></a>
+
 ## Lifecycle
 
 At managed startup, the application calls its local engine's `startup`, then `confirm` after initialization. Code 103 opens the rollback relay. **Paramètres → Mises à jour → Ouvrir CyInstaller** passes the actual PID, `--wait-pid`, `--relaunch` and the current port. CyInstaller appends `--cy-updated-from` on relaunch. **Plus tard** leaves the application running.
 
 The engine selects and verifies the update, handles replacement and preserves rollback state. The application saves editor changes and refuses closure during active work. Windows receives `WM_CLOSE`; Linux receives SIGTERM. After saves, polling stops and remaining network connections have a bounded shutdown period. Refresh the browser tab after relaunch. Automatic checks use `check --auto`; the **Vérifier** button omits `--auto`.
 
+<a id="verifications-avant-distribution"></a>
+
 ## Checks before distribution
 
 Test actual setup and portable files, hash-mismatch refusal, a higher-version GitHub-mode update, relaunch, startup confirmation, rollback, saved notebooks and unchanged settings. Test two independent portable copies beside an installed version, including updating and rolling back after moving a copy. Also test rejection of a signed-to-GitHub ordinary update and the explicit reinstall procedure. Keep private reports outside release assets.
+
+<a id="linux-packaging"></a>
 
 ## Linux formats and portable packaging
 
