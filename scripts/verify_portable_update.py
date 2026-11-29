@@ -66,7 +66,7 @@ def check_app(folder, version, marker):
                     time.sleep(.2)
             else:raise TimeoutError('Portable did not start')
             assert info['version']==version and info['install_mode']=='managed'
-            assert Path(info['notebooks_dir']).resolve()==folder/'UserData/config/notebooks'
+            assert Path(info['notebooks_dir']).resolve()==(folder/'UserData/config/notebooks').resolve(),info
             assert (folder/'UserData/projects/keep.txt').read_bytes()==marker
             close_process(process.pid, tray_menu=os.name=='nt')
             assert process.wait(20)==0

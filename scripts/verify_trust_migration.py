@@ -30,14 +30,15 @@ data.mkdir(parents=True)
 markers={data/'settings.json':b'{"auto_stop_minutes":30}',data/'notebooks/preserved.ipynb':b'{"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[]}'}
 for path,contents in markers.items():path.write_bytes(contents)
 
-def run(executable,*parts,accepted=True):
+def run(executable,*parts,accepted=True,require_diagnostic=True):
     result=subprocess.run([str(executable),*map(str,parts)],env=env,capture_output=True,timeout=600)
     output=result.stdout.decode('utf-8',errors='replace')+result.stderr.decode('utf-8',errors='replace')
     if accepted:
         assert result.returncode==0,(result.returncode,output)
     else:
         assert result.returncode not in (0,100,102),(result.returncode,output)
-        assert any(word in output.lower() for word in ['sig','trust','mode','vérification','verification','key','clé']),output
+        if require_diagnostic:
+            assert any(word in output.lower() for word in ['sig','trust','mode','vérification','verification','key','clé']),output
     return output
 
 def receipt(folder):return json.loads((folder/'_cyinstall/app-install.json').read_text(encoding='utf-8'))
@@ -61,10 +62,18 @@ legacy_engine=installed/'_cyinstall'/('cyinstall'+suffix)
 run(legacy_engine,'--json','check',accepted=False)
 assert receipt(installed)['version']==old['version']
 check_data()
-run(setup_path(args.new_release,new),'--silent','--dir',installed,accepted=False)
+trusted_manifest=(installed/'_cyinstall/cyinstaller.json').read_bytes()
+# A silent Windows GUI setup has no console stream; verify its refusal and
+# unchanged trusted manifest instead of requiring text that it cannot emit.
+run(setup_path(args.new_release,new),'--silent','--dir',installed,accepted=False,require_diagnostic=os.name!='nt')
+assert receipt(installed)['version']==old['version']
+assert (installed/'_cyinstall/cyinstaller.json').read_bytes()==trusted_manifest
 check_data()
 run(legacy_engine,'--yes','uninstall','--clean','--keep','config,data')
 check_data()
+# Windows removes its running uninstaller asynchronously. A distinct empty
+# program folder avoids racing that cleanup; application data keeps its path.
+installed=root/'fresh-installed'
 run(setup_path(args.new_release,new),'--silent','--dir',installed)
 assert receipt(installed)['version']==new['version']
 assert policy(installed)=={'mode':'github'}

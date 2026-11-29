@@ -18,7 +18,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("release", type=Path)
 args = parser.parse_args()
 release = args.release.resolve()
-root = Path(__file__).resolve().parents[1] / "build" / ("release-smoke-" + uuid.uuid4().hex[:8])
+root = Path(os.environ.get("COLABCONNECT_TEST_ROOT", Path(__file__).resolve().parents[1] / "build")) / ("release-smoke-" + uuid.uuid4().hex[:8])
 root.mkdir(parents=True)
 win = os.name == "nt"
 platform = "win-x64" if win else "linux-x64"
@@ -79,7 +79,7 @@ def app(folder, expected_dir, create=False, expected_name=None, settings=60):
             assert request(port, "/api/update")["verification_mode"] == "github"
             if win:
                 verify_tray(process.pid)
-            assert Path(info["notebooks_dir"]).resolve() == expected_dir / "notebooks", info
+            assert Path(info["notebooks_dir"]).resolve() == (expected_dir / "notebooks").resolve(), info
             assert b"DocData/viewer.js" in request(port, "/Documentation/Documentation.html")
             assert request(port, "/api/settings")["auto_stop_minutes"] == settings
             notebooks = request(port, "/api/notebooks")

@@ -18,6 +18,7 @@ WM_STATUS = 0x8004
 OPEN_COMMAND = 1001
 QUIT_COMMAND = 1002
 ICON_ID = 1
+INITIALIZATION_TIMEOUT_SECONDS = 30
 
 
 class CloseWindow:
@@ -30,6 +31,7 @@ class CloseWindow:
         self.error: Exception | None = None
         self._notifications: queue.SimpleQueue[str] = queue.SimpleQueue()
         self.closing = threading.Event()
+        self._stopping = threading.Event()
 
     def set_closing(self) -> None:
         self.closing.set()
@@ -39,20 +41,33 @@ class CloseWindow:
 
     def __enter__(self):
         if os.name == "nt":
-            self.thread = threading.Thread(target=self._run, daemon=True, name="windows-tray")
+            self.thread = threading.Thread(target=self._run_guarded, daemon=True, name="windows-tray")
             self.thread.start()
-            if not self.ready.wait(5):
+            if not self.ready.wait(INITIALIZATION_TIMEOUT_SECONDS):
+                self.__exit__()
                 raise RuntimeError("Windows notification icon initialization timed out")
             if self.error:
+                self.__exit__()
                 raise self.error
         return self
 
     def __exit__(self, *_):
+        self._stopping.set()
         if self.hwnd:
             import ctypes
             ctypes.windll.user32.PostMessageW(ctypes.c_void_p(self.hwnd), WM_STOP, 0, 0)
         if self.thread:
             self.thread.join(timeout=3)
+
+    def _run_guarded(self):
+        # DLL loading and Win32 declarations can fail before _run's window
+        # cleanup block. Release the startup waiter with the original error.
+        try:
+            self._run()
+        except Exception as exc:
+            self.error = exc
+        finally:
+            self.ready.set()
 
     def notify(self, message: str) -> None:
         """Report a refused close even when the browser is no longer open."""
@@ -199,6 +214,8 @@ class CloseWindow:
             return user32.DefWindowProcW(hwnd, message, wparam, lparam)
 
         try:
+            if self._stopping.is_set():
+                return
             instance = kernel32.GetModuleHandleW(None)
             name = f"CyColabConnectLifecycle-{os.getpid()}"
             window_class = WindowClass(lpfnWndProc=wndproc, hInstance=instance, lpszClassName=name)
@@ -212,9 +229,13 @@ class CloseWindow:
                                     1, user32.GetSystemMetrics(49), user32.GetSystemMetrics(50), 0x10)
             if not icon:
                 raise ct.WinError(ct.get_last_error())
+            if self._stopping.is_set():
+                return
             data.hWnd, data.hIcon, data.uCallbackMessage = self.hwnd, icon, WM_TRAY
             add_icon()
             self.ready.set()
+            if self._stopping.is_set():
+                return
             message = wt.MSG()
             while user32.GetMessageW(ct.byref(message), None, 0, 0) > 0:
                 user32.TranslateMessage(ct.byref(message))

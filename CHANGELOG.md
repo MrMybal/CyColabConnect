@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.4.0] - 2026-11-28
+## [0.4.0] - 2026-11-29
 <!-- cyinstaller: severity=recommended -->
 
 ### Added
@@ -16,6 +16,7 @@
 - Document explicit reinstallation for signed 0.3.x previews; ordinary updates keep their existing trust policy.
 
 ### Fixed
+- Allow a bounded Windows tray cold start and cancel late icon creation if startup is aborted.
 - Keep Google Drive authorization through final credential propagation to the Colab VM.
 - Complete shutdown with idle HTTP/MCP connections after saving pending notebook edits.
 - Handle cold kernel startup, cancellation ownership and modern stateless MCP clients.

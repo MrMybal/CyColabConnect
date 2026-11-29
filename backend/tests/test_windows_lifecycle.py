@@ -10,6 +10,38 @@ import pytest
 from colabconnect.windows_lifecycle import CloseWindow, ICON_ID, OPEN_COMMAND, QUIT_COMMAND, WM_TRAY
 
 
+def test_tray_bootstrap_error_releases_startup_waiter(monkeypatch):
+    tray = CloseWindow(lambda: True)
+    error = OSError("Win32 DLL could not load")
+    def fail():
+        raise error
+    monkeypatch.setattr(tray, "_run", fail)
+    tray._run_guarded()
+    assert tray.ready.is_set()
+    assert tray.error is error
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows startup path")
+def test_tray_timeout_cancels_late_initialization(monkeypatch):
+    tray = CloseWindow(lambda: True)
+    late_icon = threading.Event()
+    def delayed_start():
+        if not tray._stopping.wait(1):
+            late_icon.set()
+    monkeypatch.setattr(tray, "_run", delayed_start)
+    monkeypatch.setattr(tray.ready, "wait", lambda timeout: False)
+    try:
+        with pytest.raises(RuntimeError, match="initialization timed out"):
+            tray.__enter__()
+        assert tray._stopping.is_set()
+        assert not tray.thread.is_alive()
+        assert not late_icon.is_set()
+    finally:
+        tray._stopping.set()
+        if tray.thread:
+            tray.thread.join(2)
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Native Windows notification icon")
 def test_notification_icon_open_quit_and_cleanup():
     user32 = ct.WinDLL("user32")
