@@ -10,29 +10,28 @@ type Props = {
   onError: (m: string) => void
   update: UpdateStatus | null
   onUpdateStatus: (s: UpdateStatus) => void
-  onInstalled: (version: string, restart: 'auto' | 'manual') => void
+  onOpened: () => void
 }
 
-export function AppSettingsDialog({ onClose, onError, update, onUpdateStatus, onInstalled }: Props) {
+export function AppSettingsDialog({ onClose, onError, update, onUpdateStatus, onOpened }: Props) {
   const [minutes, setMinutes] = useState<number | null>(null)
-  const [hasToken, setHasToken] = useState(false)
-  const [token, setToken] = useState('')
   const [checking, setChecking] = useState(false)
   const [installing, setInstalling] = useState(false)
+  const [bridge, setBridge] = useState<{ url: string; app_id: string; token_file: string | null } | null>(null)
 
   useEffect(() => {
+    api.cyeipInfo().then(setBridge).catch((e) => onError(e.message))
     api
       .appSettings()
       .then((s) => {
         setMinutes(s.auto_stop_minutes)
-        setHasToken(s.has_github_token)
       })
       .catch((e) => onError(e.message))
   }, [onError])
 
   const save = async () => {
     try {
-      await api.updateAppSettings({ auto_stop_minutes: minutes ?? 0, ...(token ? { github_token: token } : {}) })
+      await api.updateAppSettings({ auto_stop_minutes: minutes ?? 0 })
       onClose()
     } catch (e) {
       onError((e as Error).message)
@@ -42,11 +41,6 @@ export function AppSettingsDialog({ onClose, onError, update, onUpdateStatus, on
   const check = async () => {
     setChecking(true)
     try {
-      if (token) {
-        await api.updateAppSettings({ github_token: token })
-        setHasToken(true)
-        setToken('')
-      }
       onUpdateStatus(await api.checkUpdate())
     } catch (e) {
       onError((e as Error).message)
@@ -56,11 +50,10 @@ export function AppSettingsDialog({ onClose, onError, update, onUpdateStatus, on
   }
 
   const install = async () => {
-    if (!confirm(`Installer la version ${update?.latest} et redémarrer ColabConnect ?`)) return
     setInstalling(true)
     try {
-      const res = await api.installUpdate()
-      onInstalled(res.installed, res.restart)
+      await api.installUpdate()
+      onOpened()
     } catch (e) {
       onError((e as Error).message)
       setInstalling(false)
@@ -108,7 +101,21 @@ export function AppSettingsDialog({ onClose, onError, update, onUpdateStatus, on
               {checking ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} Vérifier
             </button>
           </div>
+          {update?.verification_mode === 'github' && <p className="small muted">Mises à jour vérifiées depuis le dépôt GitHub par HTTPS et empreintes SHA-256, sans signature éditeur.</p>}
           {update?.error && <div className="error-box small">{update.error}</div>}
+          {update?.install_mode === 'managed' && (
+            <button className="primary" onClick={install} disabled={installing}>
+              {installing ? <Loader2 size={14} className="spin" /> : <Download size={14} />} Ouvrir CyInstaller
+            </button>
+          )}
+          {update && update.install_mode !== 'managed' && (
+            <p className="muted small">
+              {update.install_mode === 'git'
+                ? 'Compilation de développement : utilisez git pull. Recherches automatiques désactivées.'
+                : 'Exécutez le setup officiel CyInstaller dans un dossier vide distinct pour installer ou réparer ColabConnect. Vos données ~/.colabconnect sont conservées.'}
+            </p>
+          )}
+          <span className="muted small">CyInstaller vérifie les versions et leur signature. Sa fenêtre propose la mise à jour ou « Plus tard ». Terminez les exécutions et fermez les terminaux avant l’installation.</span>
           {update?.update_available && (
             <div className="update-box">
               <div className="update-line">
@@ -120,37 +127,19 @@ export function AppSettingsDialog({ onClose, onError, update, onUpdateStatus, on
                 )}
               </div>
               {update.notes && <div className="markdown small notes" dangerouslySetInnerHTML={{ __html: renderMarkdown(update.notes) }} />}
-              {update.install_mode === 'git' ? (
-                <p className="muted small">
-                  Installation depuis un clone git : mettez à jour avec <code>git pull</code> (ColabConnect n'écrase pas vos
-                  fichiers).
-                </p>
-              ) : (
-                <button className="primary" onClick={install} disabled={installing || !update.asset}>
-                  {installing ? <Loader2 size={14} className="spin" /> : <Download size={14} />} Installer et redémarrer
-                </button>
-              )}
             </div>
           )}
           {update && !update.update_available && !update.error && update.latest && (
             <span className="muted small">ColabConnect est à jour.</span>
           )}
-          <label className="small token-label">
-            Token GitHub {hasToken && <span className="badge on">enregistré</span>}
-          </label>
-          <input
-            type="password"
-            autoComplete="off"
-            placeholder={hasToken ? '•••••••• (laisser vide pour conserver)' : 'Nécessaire tant que le dépôt est privé'}
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-          />
-          <span className="muted small">
-            Token « fine-grained » en lecture seule (Contents : Read) sur {update?.repo ?? 'le dépôt'}. Stocké localement dans
-            ~/.colabconnect/settings.json, jamais renvoyé à l'interface.
-          </span>
         </div>
 
+        <div className="form-row">
+          <label>Pont CyEIP pour vos applications</label>
+          <code>{bridge?.url ?? '…'}</code>
+          <span className="muted small">Identité du pont : {bridge?.app_id ?? '…'}. Le compte Google connecté ici fournit les runtimes aux applications autorisées.</span>
+          <span className="muted small">Jeton local : {bridge?.token_file ?? 'variable COLABCONNECT_CYEIP_TOKEN'}. Les contrats C++ et l’exemple sont dans integrations/cyeip.</span>
+        </div>
         <div className="modal-actions">
           <button onClick={onClose}>Annuler</button>
           <button className="primary" disabled={minutes === null} onClick={save}>

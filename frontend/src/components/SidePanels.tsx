@@ -1,47 +1,78 @@
 import { Check, Copy, Download, File, Folder, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type AppEvent, type FileEntry, type Info, type Runtime } from '../api'
+import { api, sendFiles, type AppEvent, type FileEntry, type Info, type Runtime, type Transfer } from '../api'
+import { useEvents } from '../events'
+import { TransferCenter } from './TransferCenter'
+
+const directoryCache=new Map<string,FileEntry[]>()
 
 // -- files ------------------------------------------------------------------------
 
-export function FilesPanel({ runtime, onError }: { runtime: Runtime | null; onError: (m: string) => void }) {
+export function FilesPanel({ runtime, transfers, onError }: {
+  runtime: Runtime | null; transfers: Transfer[]; onError: (m: string) => void
+}) {
   const [path, setPath] = useState('content')
   const [files, setFiles] = useState<FileEntry[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [errors, setErrors] = useState<string[]>([])
   const input = useRef<HTMLInputElement>(null)
   const endpoint = runtime?.endpoint
+  const [listingError,setListingError]=useState('')
+  const activeRequest=useRef<AbortController|null>(null)
+  const generation=useRef(0)
+  const inFlight=useRef(false)
 
   const load = useCallback(async () => {
-    if (!endpoint) return
+    if (!endpoint||inFlight.current) return
+    inFlight.current=true
+    activeRequest.current?.abort()
+    const controller=activeRequest.current=new AbortController(),requestId=++generation.current
     setLoading(true)
     try {
-      setFiles(await api.files(endpoint, path))
+      const result=await api.files(endpoint,path,controller.signal)
+      if(requestId!==generation.current)return
+      directoryCache.set(`${endpoint}:${path}`,result);setFiles(result);setListingError('')
     } catch (e) {
-      onError((e as Error).message)
-      setFiles([])
+      if((e as Error).name!=='AbortError'&&requestId===generation.current)setListingError((e as Error).message)
     } finally {
-      setLoading(false)
+      if(requestId===generation.current){setLoading(false);inFlight.current=false}
     }
   }, [endpoint, path, onError])
 
   useEffect(() => {
-    load()
+    setFiles(directoryCache.get(`${endpoint}:${path}`)??null)
+    void load()
+    const poll=window.setInterval(()=>{if(!document.hidden&&!inFlight.current)void load()},3000)
+    return()=>{clearInterval(poll);activeRequest.current?.abort();inFlight.current=false;generation.current++}
   }, [load])
 
-  if (!endpoint) return <p className="muted pad">Connectez le notebook à un runtime pour parcourir ses fichiers.</p>
+  useEvents((event) => {
+    if(event.type==='files_changed'&&event.endpoint===endpoint){void load();return}
+    if(['cell_status','execution_status'].includes(event.type)&&!['running','queued'].includes(event.status)){void load();return}
+    if (event.type !== 'upload_progress') return
+    const transfer = event.transfer as Transfer
+    if (transfer.endpoint === endpoint && transfer.status === 'done' && transfer.path.slice(0, transfer.path.lastIndexOf('/') + 1) === (path ? `${path}/` : '')) {
+      load()
+    }
+  })
+
+  if (!endpoint) return (
+    <>
+      <p className="muted pad">Connectez le notebook à un runtime pour parcourir ses fichiers.</p>
+      <UploadLog transfers={transfers} />
+    </>
+  )
 
   const upload = async (list: FileList | null) => {
-    if (!list) return
-    setLoading(true)
-    for (const f of Array.from(list)) {
-      try {
-        await api.uploadFile(endpoint, path, f)
-      } catch (e) {
-        onError(`${f.name} : ${(e as Error).message}`)
-      }
-    }
-    load()
+    if (!list?.length || uploading) return
+    setUploading(true)
+    setErrors([])
+    const failures = await sendFiles(endpoint, path, Array.from(list))
+    setErrors(failures)
+    setUploading(false)
+    if (input.current) input.current.value = ''
   }
 
   const parts = path.split('/').filter(Boolean)
@@ -72,11 +103,16 @@ export function FilesPanel({ runtime, onError }: { runtime: Runtime | null; onEr
         <button className="icon" title="Rafraîchir" onClick={load}>
           {loading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
         </button>
-        <button className="icon" title="Envoyer des fichiers" onClick={() => input.current?.click()}>
-          <Upload size={14} />
+        <button title="Envoyer des fichiers" disabled={uploading} onClick={() => input.current?.click()}>
+          <Upload size={14} /> Envoyer
         </button>
         <input ref={input} type="file" multiple hidden onChange={(e) => upload(e.target.files)} />
       </div>
+      <UploadLog transfers={transfers.filter((transfer) => transfer.endpoint === endpoint)} />
+      {listingError&&<p className="sample-warning" role="alert">Actualisation des fichiers échouée · {listingError}. Dernière liste conservée.</p>}
+      {errors.filter((error) => !transfers.some((transfer) => `/${transfer.path} · ${transfer.error}` === error)).map((error) => (
+        <p key={error} className="upload-error" role="alert">{error}</p>
+      ))}
       <ul className="file-list">
         {parts.length > 0 && (
           <li onClick={() => setPath(parts.slice(0, -1).join('/'))}>
@@ -119,60 +155,11 @@ export function FilesPanel({ runtime, onError }: { runtime: Runtime | null; onEr
   )
 }
 
-// -- resources ----------------------------------------------------------------------
-
-export function ResourcesPanel({ runtime }: { runtime: Runtime | null }) {
-  const [data, setData] = useState<Record<string, any> | null>(null)
-  const endpoint = runtime?.endpoint
-
-  useEffect(() => {
-    if (!endpoint) return
-    let alive = true
-    const tick = () =>
-      api
-        .resources(endpoint)
-        .then((d) => alive && setData(d))
-        .catch(() => {})
-    tick()
-    const id = setInterval(tick, 5000)
-    return () => {
-      alive = false
-      clearInterval(id)
-    }
-  }, [endpoint])
-
-  if (!endpoint) return <p className="muted pad">Aucun runtime connecté.</p>
-  if (!data) return <Loader2 className="spin pad" />
-  if (data.error) return <p className="muted pad">Ressources indisponibles ({data.error}).</p>
-
-  const mem = data.memory
-  const bars: { label: string; used: number; total: number; pct?: number }[] = []
-  if (mem?.totalBytes) bars.push({ label: 'RAM', used: mem.totalBytes - mem.freeBytes, total: mem.totalBytes })
-  for (const g of data.gpus ?? [])
-    bars.push({ label: `GPU ${g.name ?? ''} (VRAM)`, used: g.memoryUsedBytes ?? 0, total: g.memoryTotalBytes ?? 0, pct: g.gpuUtilization })
-  for (const d of data.disks ?? [])
-    if (d.filesystem?.totalBytes) bars.push({ label: `Disque ${d.filesystem.label ?? ''}`, used: d.filesystem.usedBytes, total: d.filesystem.totalBytes })
-
-  return (
-    <div className="pad resources">
-      {bars.map((b) => (
-        <div key={b.label} className="bar-row">
-          <div className="bar-label">
-            <span>{b.label}</span>
-            <span className="muted small">
-              {formatBytes(b.used)} / {formatBytes(b.total)}
-              {b.pct !== undefined && ` · util. ${Math.round(b.pct * 100)}%`}
-            </span>
-          </div>
-          <div className="bar">
-            <div style={{ width: `${b.total ? Math.min(100, (b.used / b.total) * 100) : 0}%` }} />
-          </div>
-        </div>
-      ))}
-      {bars.length === 0 && <pre className="small">{JSON.stringify(data, null, 2)}</pre>}
-    </div>
-  )
+function UploadLog({ transfers }: { transfers: Transfer[] }) {
+  return <TransferCenter transfers={transfers} compact />
 }
+
+export { ResourcesPanel } from './ObservabilityPanels'
 
 // -- MCP -----------------------------------------------------------------------------------
 
@@ -201,7 +188,7 @@ export function McpPanel({ info, activity }: { info: Info | null; activity: AppE
   const stdio = JSON.stringify(
     {
       mcpServers: {
-        colabconnect: { command: 'uv', args: ['--directory', info?.backend_dir ?? '<chemin>/backend', 'run', 'colabconnect', 'mcp-stdio'] },
+        colabconnect: info?.mcp_stdio ?? { command: 'uv', args: ['--directory', '<chemin>/backend', 'run', 'colabconnect', 'mcp-stdio'] },
       },
     },
     null,

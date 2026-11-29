@@ -1,0 +1,19 @@
+{
+  "repository": "MrMybal/CyInstaller",
+  "release": "v0.1.0",
+  "published_at": "2026-11-28T21:04:19Z",
+  "archives": {
+    "cyinstall-win-x64.zip": "d7101dea81fcc572ceb12033638ec3a2367d02dc5f28fe80424b25193e2ae43d",
+    "cyinstall-linux-x64.zip": "139e5720dc2ce44e4664db1a3dc7f549908bbeb104bcd263be435118ae92edd6"
+  },
+  "files": {
+    "win-x64": {
+      "cyinstall-ui.exe": "551271a46f38d6f95c944ebec95265450d298affcc5d28b5ef87da95d3abe2d2",
+      "cyinstall.exe": "6fdc0456e894aee7bd277f8268b267d90258e0369abbe6fbdc3c47b1e2054a6d"
+    },
+    "linux-x64": {
+      "cyinstall": "24b735f3a558fb4b5b3b4126305888b1871b4f5bd41514a984c2fa21eb7a0ed5",
+      "cyinstall-ui": "6a09a502a3d411bc989c385588b5943c0f83acac3032d9850b1a3e0d9f55e623"
+    }
+  }
+}

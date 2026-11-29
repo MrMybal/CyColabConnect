@@ -128,6 +128,9 @@ class KernelSession:
         self._connect_lock = asyncio.Lock()
         self._exec_lock = asyncio.Lock()
         self.execution_state = "unknown"
+        self._active_request: str | None = None
+        self._active_started = False
+        self._active_finished = False
 
     # -- HTTP helpers --------------------------------------------------------
 
@@ -189,6 +192,9 @@ class KernelSession:
                 },
                 origin=f"{parsed.scheme}://{parsed.netloc}",
                 max_size=None,
+                # A cold kernel may need more than the websocket default of 10s,
+                # especially on a fresh Linux VM or while Colab starts its VM.
+                open_timeout=60,
                 ping_interval=20,
                 ping_timeout=60,
             )
@@ -223,6 +229,11 @@ class KernelSession:
         parent_id = (msg.get("parent_header") or {}).get("msg_id")
         if msg_type == "status":
             self.execution_state = msg.get("content", {}).get("execution_state", self.execution_state)
+            if parent_id == self._active_request:
+                if self.execution_state == "busy":
+                    self._active_started = True
+                elif self.execution_state == "idle":
+                    self._active_finished = True
         q = self._waiters.get(parent_id) if parent_id else None
         if q is not None:
             q.put_nowait(msg)
@@ -281,9 +292,40 @@ class KernelSession:
         async with self._exec_lock:
             self._on_activity()
             try:
-                return await self._execute_locked(code, on_output, timeout)
+                result = await self._execute_locked(code, on_output, timeout)
+                if result.status == "timeout":
+                    await self._stop_execution()
+                return result
+            except asyncio.CancelledError:
+                # Keep ownership until the kernel is idle: a cancelled queued
+                # request must never interrupt another caller's execution.
+                await self._stop_execution()
+                raise
             finally:
+                self._active_request = None
                 self._on_activity()
+
+    async def _stop_execution(self) -> None:
+        if self._active_request is None or self._active_finished:
+            return
+        try:
+            async with asyncio.timeout(10):
+                # Cancellation can arrive between sending execute_request and
+                # receiving busy. Keep the execution lock until that request
+                # has started or completed, so it cannot escape interruption.
+                while not self._active_started and not self._active_finished:
+                    if not self.connected:
+                        raise KernelError("Connexion perdue pendant l'interruption.")
+                    await asyncio.sleep(0.05)
+                if self._active_finished:
+                    return
+                await self.interrupt()
+                while not self._active_finished:
+                    if not self.connected:
+                        raise KernelError("Connexion perdue pendant l'interruption.")
+                    await asyncio.sleep(0.05)
+        except TimeoutError as exc:
+            raise KernelError("Interruption demandée, mais le kernel reste occupé. Interrompez-le ou redémarrez-le depuis ColabConnect.") from exc
 
     async def _execute_locked(
         self,
@@ -297,6 +339,8 @@ class KernelSession:
         msg_id = uuid.uuid4().hex
         # Register before sending so no reply can race past us.
         self._waiters[msg_id] = q
+        self._active_request = msg_id
+        self._active_started = self._active_finished = False
         try:
             msg = {
                 "header": {
@@ -369,7 +413,8 @@ class KernelSession:
 
     async def interrupt(self) -> None:
         if self.kernel_id:
-            await self._http("POST", f"/api/kernels/{self.kernel_id}/interrupt")
+            response = await self._http("POST", f"/api/kernels/{self.kernel_id}/interrupt")
+            response.raise_for_status()
 
     async def restart(self) -> None:
         if self.kernel_id:
@@ -378,15 +423,17 @@ class KernelSession:
                 raise KernelError(f"Redémarrage impossible : HTTP {resp.status_code}")
 
     async def close(self, shutdown: bool = False) -> None:
-        if self._ws is not None:
-            try:
-                await self._ws.close()
-            except Exception:
-                pass
-        if self._reader is not None:
-            self._reader.cancel()
-        self._ws = None
-        self._reader = None
+        async with self._connect_lock:
+            if self._ws is not None:
+                try:
+                    await self._ws.close()
+                except Exception:
+                    pass
+            if self._reader is not None:
+                self._reader.cancel()
+                await asyncio.gather(self._reader, return_exceptions=True)
+            self._ws = None
+            self._reader = None
         if shutdown and self.kernel_id:
             try:
                 await self._http("DELETE", f"/api/kernels/{self.kernel_id}")

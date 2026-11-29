@@ -69,28 +69,40 @@ export type AuthStatus = {
   token_storage: string | null
 }
 
-export type AppSettings = { auto_stop_minutes: number; has_github_token: boolean }
+export type AppSettings = { auto_stop_minutes: number }
 
 export type UpdateStatus = {
   current: string
   repo: string
-  install_mode: 'git' | 'release'
-  has_token: boolean
+  verification_mode?: 'github' | 'ed25519' | 'root' | null
+  install_mode: 'git' | 'managed' | 'portable' | 'repair'
   installing: boolean
   latest?: string
   update_available?: boolean
   notes?: string
   published_at?: string
   html_url?: string
-  asset?: { id: number; name: string; size: number } | null
   error?: string | null
 }
 
 export type Usage = { balance: number | null; rate_per_hour: number | null; assignments: number | null }
 
-export type Info = { version: string; mcp_url: string; notebooks_dir: string; backend_dir: string; accelerators: string[] }
+export type Info = { version: string; mcp_url: string; notebooks_dir: string; backend_dir: string; mcp_stdio: { command: string; args: string[] }; accelerators: string[] }
 
 export type FileEntry = { name: string; path: string; type: string; size: number | null; last_modified: string | null }
+export type Transfer = {
+  id: string
+  endpoint: string
+  path: string
+  size: number
+  sent: number
+  source: 'manual' | 'notebook' | 'mcp' | 'cyeip'
+  status: 'queued' | 'sending' | 'finishing' | 'done' | 'error' | 'cancelled'
+  started_at: number
+  finished_at: number | null
+  error: string | null
+}
+export type UploadRequest = { id: string; endpoint: string; notebook_id: string | null; directory: string; active: number }
 
 export type AppEvent = { type: string; ts: number; [key: string]: any }
 
@@ -102,9 +114,9 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method, headers: {} }
-  if (body instanceof FormData) {
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const init: RequestInit = { method, headers: {}, signal }
+  if (body instanceof FormData || body instanceof Blob) {
     init.body = body
   } else if (body !== undefined) {
     init.body = JSON.stringify(body)
@@ -137,25 +149,51 @@ export const api = {
   logout: () => request<AuthStatus>('POST', '/api/auth/logout'),
   usage: () => request<Usage>('GET', '/api/usage'),
   appSettings: () => request<AppSettings>('GET', '/api/settings'),
-  updateAppSettings: (s: { auto_stop_minutes?: number; github_token?: string }) =>
+  updateAppSettings: (s: { auto_stop_minutes?: number }) =>
     request<AppSettings>('PUT', '/api/settings', s),
   updateStatus: () => request<UpdateStatus>('GET', '/api/update'),
   checkUpdate: () => request<UpdateStatus>('POST', '/api/update/check'),
-  installUpdate: () => request<{ installed: string; restart: 'auto' | 'manual' }>('POST', '/api/update/install'),
+  installUpdate: () => request<{ opened: boolean }>('POST', '/api/update/install'),
+  cyeipInfo: () => request<{ url: string; app_id: string; token_file: string | null; capabilities: string[] }>('GET', '/api/cyeip'),
 
   runtimes: () => request<Runtime[]>('GET', '/api/runtimes'),
   createRuntime: (accelerator: string, high_mem: boolean) =>
     request<Runtime>('POST', '/api/runtimes', { accelerator, high_mem }),
   stopRuntime: (endpoint: string) => request('DELETE', rt(endpoint)),
   resources: (endpoint: string) => request<Record<string, any>>('GET', `${rt(endpoint)}/resources`),
-  files: (endpoint: string, path: string) =>
-    request<FileEntry[]>('GET', `${rt(endpoint)}/files?path=${encodeURIComponent(path)}`),
-  uploadFile: (endpoint: string, directory: string, file: File) => {
-    const form = new FormData()
-    form.append('file', file)
-    form.append('directory', directory)
-    return request<FileEntry>('POST', `${rt(endpoint)}/files`, form)
+  resourceHistory: (endpoint: string, hours: number) => request<any>('GET', `${rt(endpoint)}/resources/history?hours=${hours}`),
+  logs: (filter: Record<string, any>) => request<any>('GET', '/api/logs?' + new URLSearchParams(Object.entries(filter).filter(([,v])=>v!=null&&v!=='').map(([k,v])=>[k,String(v)]))),
+  logDownloadUrl: (filter: Record<string, any>) => '/api/logs/export?' + new URLSearchParams(Object.entries(filter).filter(([,v])=>v!=null&&v!=='').map(([k,v])=>[k,String(v)])),
+  mcpConnections: (notebookId?: string) => request<any[]>('GET', '/api/mcp/connections' + (notebookId ? `?notebook_id=${encodeURIComponent(notebookId)}` : '')),
+  library: () => request<LibraryCell[]>('GET', '/api/library'),
+  saveLibraryCell: (cell: Omit<LibraryCell,'id'|'builtin'>, id?: string) => request<LibraryCell>(id ? 'PUT' : 'POST', '/api/library' + (id ? `/${id}` : ''), cell),
+  deleteLibraryCell: (id: string) => request('DELETE', `/api/library/${id}`),
+  drivePrompts: () => request<any[]>('GET','/api/drive'),
+  driveAction: (id:string, action:'retry'|'cancel') => request('POST',`/api/drive/${id}/${action}`),
+  cancelUpload: (id:string) => request<{cancelled:boolean}>('POST',`/api/uploads/${id}/cancel`),
+  files: (endpoint: string, path: string, signal?:AbortSignal) =>
+    request<FileEntry[]>('GET', `${rt(endpoint)}/files?path=${encodeURIComponent(path)}`,undefined,signal),
+  uploadFile: (endpoint: string, directory: string, file: File, requestId?: string, options?: {id:string;signal:AbortSignal;onProgress:(sent:number)=>void}) => {
+    const query = new URLSearchParams({ directory, name: file.name, size: String(file.size) })
+    if (requestId) query.set('request_id', requestId)
+    if (options) query.set('transfer_id', options.id)
+    return new Promise<FileEntry>((resolve,reject)=>{
+      const xhr = new XMLHttpRequest()
+      xhr.open('PUT',`${rt(endpoint)}/files?${query}`)
+      xhr.upload.onprogress=e=>options?.onProgress(e.loaded)
+      const abort=()=>xhr.abort()
+      options?.signal.addEventListener('abort',abort,{once:true})
+      xhr.onloadend=()=>options?.signal.removeEventListener('abort',abort)
+      xhr.onerror=()=>reject(new Error('Connexion interrompue pendant l’envoi.'))
+      xhr.onabort=()=>reject(new DOMException('Envoi annulé','AbortError'))
+      xhr.onload=()=>{try{const value=JSON.parse(xhr.responseText);if(xhr.status>=200&&xhr.status<300)resolve(value);else reject(new Error(value.detail??`HTTP ${xhr.status}`))}catch{reject(new Error(`Réponse inattendue (HTTP ${xhr.status})`))}}
+      if(options?.signal.aborted){reject(new DOMException('Envoi annulé','AbortError'));return}
+      xhr.send(file)
+    })
   },
+  uploads: () => request<{ transfers: Transfer[]; requests: UploadRequest[] }>('GET', '/api/uploads'),
+  finishUploadRequest: (id: string, cancelled: boolean, errors: string[] = []) =>
+    request('POST', `/api/uploads/requests/${encodeURIComponent(id)}`, { cancelled, errors }),
   downloadUrl: (endpoint: string, path: string) =>
     `${rt(endpoint)}/files/download?path=${encodeURIComponent(path)}`,
   deleteFile: (endpoint: string, path: string) =>
@@ -193,6 +231,12 @@ export const api = {
   restart: (id: string) => request('POST', `${nb(id)}/restart`),
   clearOutputs: (id: string) => request('POST', `${nb(id)}/clear-outputs`),
 }
+
+export async function sendFiles(endpoint: string, directory: string, files: File[], requestId?: string) {
+  return (await import('./transfers')).enqueueFiles(endpoint,directory,files,requestId)
+}
+
+export type LibraryCell = { id:string;name:string;description:string;source:string;cell_type:'code'|'markdown';builtin:boolean }
 
 export const ACCELERATOR_LABELS: Record<string, string> = {
   NONE: 'CPU',

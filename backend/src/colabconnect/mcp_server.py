@@ -7,13 +7,16 @@ agent does.
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import os
 import time
 from collections import deque
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastmcp import FastMCP
+from fastmcp.server.dependencies import get_http_request
 from fastmcp.server.middleware.middleware import Middleware
 from fastmcp.utilities.types import Image
 from pydantic import Field
@@ -22,7 +25,10 @@ from . import settings as app_settings
 from .colab_client import ACCELERATORS
 from .events import bus
 from .kernel import ExecutionResult
+from .mcp_connections import McpConnections, http_metadata
+from .observability import redact
 from .service import ColabService, outputs_to_text, validate_accelerator
+from .uploads import read_blocks
 
 INSTRUCTIONS = """\
 ColabConnect lets you create local Jupyter notebooks and run them on Google Colab
@@ -64,22 +70,77 @@ def _record(call_id: str, **fields: Any) -> None:
 class ActivityMiddleware(Middleware):
     """Publishes every tool call to the UI activity feed."""
 
+    def __init__(self, connections):
+        self.connections = connections
+
+    def _session(self, context):
+        ctx = context.fastmcp_context
+        if ctx is None:
+            return "internal"
+        try:
+            try:
+                request = get_http_request()
+            except RuntimeError:
+                request = None
+            headers = getattr(request, "headers", {})
+            metadata = http_metadata.get()
+            session_id = headers.get("mcp-session-id") or (metadata or {}).get("session_id")
+            if session_id is None and (request is not None or metadata is not None):
+                return "pending-initialize"
+            session_id = session_id or ctx.session_id
+            params = getattr(ctx.session, "client_params", None)
+            info = getattr(params, "clientInfo", None)
+            self.connections.touch(session_id, getattr(info, "name", None), getattr(info, "version", None))
+            return session_id
+        except RuntimeError:
+            return "internal"
+
+    async def on_message(self, context, call_next):
+        session_id = self._session(context)
+        try:
+            return await call_next(context)
+        finally:
+            self._session(context)
+
+    async def on_initialize(self, context, call_next):
+        body = context.message.model_dump(by_alias=True) if hasattr(context.message, "model_dump") else {}
+        params = body.get("params", body)
+        info = params.get("clientInfo", {})
+        metadata = http_metadata.get()
+        if metadata is not None:
+            metadata.update(name=info.get("name"), version=info.get("version"))
+        result = await call_next(context)
+        session_id = self._session(context)
+        if session_id != "pending-initialize":
+            self.connections.touch(session_id, info.get("name"), info.get("version"))
+        return result
+
     async def on_call_tool(self, context, call_next):
         name = context.message.name
         args = context.message.arguments or {}
         started = time.time()
         call_id = f"{started:.6f}"
-        _record(call_id, tool=name, arguments=_short(args), status="running")
+        session_id = self._session(context)
+        notebook_id = args.get("notebook_id")
+        self.connections.start(session_id, call_id, name, notebook_id)
+        _record(call_id, tool=name, arguments=_short(args), status="running", notebook_id=notebook_id, session_id=session_id)
         try:
             result = await call_next(context)
-        except Exception as e:
-            _record(call_id, status="error", error=str(e), duration=time.time() - started)
+        except asyncio.CancelledError:
+            _record(call_id, status="cancelled", notebook_id=notebook_id, duration=time.time() - started)
             raise
-        _record(call_id, status="ok", duration=time.time() - started)
+        except Exception as e:
+            _record(call_id, status="error", error=str(e), notebook_id=notebook_id, duration=time.time() - started)
+            raise
+        finally:
+            self.connections.finish(session_id, call_id)
+        failed = getattr(result, "is_error", False) or getattr(result, "isError", False)
+        _record(call_id, status="error" if failed else "ok", notebook_id=notebook_id, duration=time.time() - started)
         return result
 
 
 def _short(args: dict[str, Any], limit: int = 300) -> dict[str, Any]:
+    args = redact(args)
     out = {}
     for k, v in args.items():
         s = v if isinstance(v, (int, float, bool)) or v is None else str(v)
@@ -109,7 +170,8 @@ def _result_content(result: ExecutionResult, header: str = "") -> list[Any]:
 
 def create_mcp(service: ColabService) -> FastMCP:
     mcp = FastMCP("colabconnect", instructions=INSTRUCTIONS)
-    mcp.add_middleware(ActivityMiddleware())
+    mcp.connections = McpConnections()
+    mcp.add_middleware(ActivityMiddleware(mcp.connections))
     nbs = service.notebooks
 
     # -- account --------------------------------------------------------------
@@ -359,8 +421,15 @@ def create_mcp(service: ColabService) -> FastMCP:
     @mcp.tool
     async def upload_file(notebook_id: str, local_path: str, remote_path: str) -> dict[str, Any]:
         """Upload a file from this machine to the runtime (e.g. remote_path='content/data.csv')."""
-        data = Path(local_path).expanduser().read_bytes()
-        return await service.runtimes.upload_file(_endpoint(notebook_id), remote_path, data)
+        endpoint = _endpoint(notebook_id)
+        path = Path(local_path).expanduser()
+        with path.open("rb") as file:
+            size = os.fstat(file.fileno()).st_size
+
+            async def read(length: int) -> bytes:
+                return await asyncio.to_thread(file.read, length)
+
+            return await service.runtimes.upload_file(endpoint, remote_path, read_blocks(read), size, origin="mcp")
 
     @mcp.tool
     async def download_file(notebook_id: str, remote_path: str, local_path: str) -> str:

@@ -1,30 +1,22 @@
-<#
-  Publie une nouvelle version : met à jour la version, commit, tag et push.
-  La GitHub Action "Release" construit ensuite l'archive et crée la release.
-
-  Usage : .\scripts\release.ps1 0.3.0
-#>
-param([Parameter(Mandatory = $true)][string]$Version)
-
+<# Build locally in GitHub mode. Publication is explicit and uses the maintainer's gh authentication. #>
+param(
+    [Parameter(Mandatory = $true)][string]$Engine,
+    [string]$Previous,
+    [Parameter(Mandatory = $true)][string]$LinuxRelease,
+    [switch]$Publish
+)
 $ErrorActionPreference = 'Stop'
-if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version attendue au format X.Y.Z" }
 $root = Split-Path -Parent $PSScriptRoot
-Set-Location $root
-
-if (git status --porcelain) { throw "Le dépôt contient des modifications non commitées." }
-
-$init = 'backend/src/colabconnect/__init__.py'
-$pyproject = 'backend/pyproject.toml'
-$utf8 = New-Object System.Text.UTF8Encoding($false)
-[IO.File]::WriteAllText("$root/$init", ((Get-Content $init -Raw) -replace '__version__ = "[^"]+"', "__version__ = `"$Version`""), $utf8)
-[IO.File]::WriteAllText("$root/$pyproject", ((Get-Content $pyproject -Raw) -replace '(?m)^version = "[^"]+"', "version = `"$Version`""), $utf8)
-
-Push-Location backend
-uv lock
-Pop-Location
-
-git add $init $pyproject backend/uv.lock
-git commit -m "Release v$Version"
-git tag -a "v$Version" -m "v$Version"
-git push origin HEAD "v$Version"
-Write-Host "Tag v$Version poussé : la release sera publiée par GitHub Actions."
+& "$PSScriptRoot/package.ps1" -Engine $Engine -Previous $Previous
+$version = (& "$root/backend/.venv/Scripts/python.exe" -c 'from colabconnect import __version__; print(__version__)').Trim()
+$assembleArgs = @("$PSScriptRoot/assemble_release.py", '--engine', $Engine, '--version', $version)
+if ($Previous) { $assembleArgs += @('--previous', $Previous) }
+$assembleArgs += @("$root/out/v$version-win-x64", $LinuxRelease)
+& "$root/backend/.venv/Scripts/python.exe" @assembleArgs
+if ($LASTEXITCODE -ne 0) { throw 'Release assembly failed.' }
+if ($Publish) {
+    $version = (& "$root/backend/.venv/Scripts/python.exe" -c 'from colabconnect import __version__; print(__version__)').Trim()
+    $assets = @(Get-ChildItem -LiteralPath "$root/out/v$version" -File | Select-Object -ExpandProperty FullName)
+    & gh release create "v$version" @assets --repo 'MrMybal/CyColabConnect' --title "CyColabConnect v$version" --notes-file "$root/out/v$version-notes.md"
+    if ($LASTEXITCODE -ne 0) { throw 'GitHub publication failed.' }
+}

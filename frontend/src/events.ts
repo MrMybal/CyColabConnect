@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AppEvent } from './api'
 
-type Listener = (event: AppEvent) => void
+type Listener = (event: AppEvent) => void | Promise<void>
 
 const listeners = new Set<Listener>()
 let socket: WebSocket | null = null
@@ -12,9 +12,14 @@ function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws'
   socket = new WebSocket(`${proto}://${location.host}/api/events`)
   socket.onopen = () => setConnected(true)
-  socket.onmessage = (msg) => {
+  socket.onmessage = async (msg) => {
     const event = JSON.parse(msg.data) as AppEvent
-    listeners.forEach((l) => l(event))
+    try {
+      await Promise.all(Array.from(listeners, (listener) => listener(event)))
+      if (event.type === 'app_closing') socket?.send(JSON.stringify({ type: 'shutdown_ready', request_id: event.request_id, saved: true }))
+    } catch {
+      if (event.type === 'app_closing') socket?.send(JSON.stringify({ type: 'shutdown_ready', request_id: event.request_id, saved: false }))
+    }
   }
   socket.onclose = () => {
     setConnected(false)

@@ -8,11 +8,5 @@ if not exist "frontend\dist\index.html" (
   call npm run build || exit /b 1
   popd
 )
-set "CC_ARGS=%*"
-:run
-uv run --directory backend colabconnect serve %CC_ARGS%
-rem Code 3 = redemarrage demande apres une mise a jour
-if %ERRORLEVEL%==3 (
-  set "CC_ARGS=%* --no-browser"
-  goto run
-)
+uv run --directory backend colabconnect serve %*
+exit /b %ERRORLEVEL%

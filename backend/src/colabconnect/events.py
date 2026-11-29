@@ -11,9 +11,18 @@ from typing import Any, Iterator
 class EventBus:
     def __init__(self) -> None:
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+        self._recorders = set()
+
+    def add_recorder(self, recorder):
+        self._recorders.add(recorder)
+
+    def remove_recorder(self, recorder):
+        self._recorders.discard(recorder)
 
     def publish(self, type_: str, **data: Any) -> None:
         event = {"type": type_, "ts": time.time(), **data}
+        for recorder in tuple(self._recorders):
+            recorder(event)
         for q in list(self._subscribers):
             try:
                 q.put_nowait(event)

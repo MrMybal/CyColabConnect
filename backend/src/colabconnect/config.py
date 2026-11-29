@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from .paths import portable_data_dir
 
-APP_DIR = Path(os.environ.get("COLABCONNECT_HOME", Path.home() / ".colabconnect"))
+APP_DIR = Path(os.environ.get("COLABCONNECT_HOME") or portable_data_dir() or Path.home() / ".colabconnect")
 TOKEN_PATH = APP_DIR / "token.json"
 RUNTIMES_PATH = APP_DIR / "runtimes.json"
 CUSTOM_OAUTH_CLIENT_PATH = APP_DIR / "oauth_client.json"

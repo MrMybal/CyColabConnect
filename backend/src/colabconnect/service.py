@@ -194,8 +194,8 @@ class ColabService:
             }])
         finally:
             self._running.pop(notebook_id, None)
+            self.runtimes.uploads.cancel_requests(runtime["endpoint"])
         if result.status == "timeout":
-            await kernel.interrupt()
             result.outputs.append({
                 "output_type": "error", "ename": "Timeout",
                 "evalue": f"Exécution interrompue après {timeout or config.DEFAULT_CELL_TIMEOUT:.0f}s",
@@ -251,10 +251,20 @@ class ColabService:
         """Run code on the notebook's runtime without storing it in the notebook."""
         runtime = await self.connect(notebook_id)
         kernel = self.runtimes.kernel(runtime["endpoint"])
-        return await self._guarded(
-            notebook_id, runtime["endpoint"],
-            kernel.execute(code, timeout=timeout or config.DEFAULT_CELL_TIMEOUT),
-        )
+        bus.publish("execution_status", notebook_id=notebook_id, endpoint=runtime["endpoint"], status="running", code=code)
+        try:
+            result = await self._guarded(
+                notebook_id, runtime["endpoint"],
+                kernel.execute(code, timeout=timeout or config.DEFAULT_CELL_TIMEOUT),
+            )
+            bus.publish("execution_status", notebook_id=notebook_id, endpoint=runtime["endpoint"], status=result.status,
+                        outputs=result.outputs, execution_count=result.execution_count)
+            return result
+        except Exception as exc:
+            bus.publish("error", notebook_id=notebook_id, endpoint=runtime["endpoint"], message=str(exc))
+            raise
+        finally:
+            self.runtimes.uploads.cancel_requests(runtime["endpoint"])
 
     async def run_shell(self, notebook_id: str, command: str, timeout: float | None = None) -> ExecutionResult:
         """Run a shell command on the runtime (streams through the kernel)."""
@@ -282,11 +292,13 @@ class ColabService:
     async def interrupt(self, notebook_id: str) -> None:
         endpoint = self.notebook_endpoint(notebook_id)
         if endpoint:
+            self.runtimes.uploads.cancel_requests(endpoint)
             await self.runtimes.kernel(endpoint).interrupt()
 
     async def restart(self, notebook_id: str) -> None:
         endpoint = self.notebook_endpoint(notebook_id)
         if endpoint:
+            self.runtimes.uploads.cancel_requests(endpoint)
             await self.runtimes.kernel(endpoint).restart()
             settings = self.notebooks.settings(self.notebooks.load(notebook_id))
             await self._run_setup(notebook_id, endpoint, settings)

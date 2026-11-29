@@ -3,7 +3,7 @@ import { python } from '@codemirror/lang-python'
 import { Prec } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import CodeMirror, { type ReactCodeMirrorRef } from '@uiw/react-codemirror'
-import { ArrowDown, ArrowUp, Code2, Loader2, Play, Trash2, Type } from 'lucide-react'
+import { ArrowDown, ArrowUp, BookmarkPlus, Code2, Loader2, Play, Trash2, Type } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Cell } from '../api'
 import { OutputView, renderMarkdown } from './Output'
@@ -25,6 +25,7 @@ type Props = {
   onDelete: () => void
   onMove: (delta: number) => void
   onToggleType: () => void
+  onSaveLibrary: () => void
 }
 
 export function CellView(p: Props) {
@@ -105,6 +106,7 @@ export function CellView(p: Props) {
         )}
       </div>
       <div className="cell-tools">
+        <button title="Enregistrer dans la bibliothèque" onClick={p.onSaveLibrary}><BookmarkPlus size={14}/></button>
         <button title="Monter" disabled={p.index === 0} onClick={() => p.onMove(-1)}>
           <ArrowUp size={14} />
         </button>

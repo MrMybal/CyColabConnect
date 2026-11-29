@@ -1,6 +1,7 @@
 import { ExternalLink, KeyRound, Loader2, Terminal } from 'lucide-react'
 import { useState } from 'react'
 import { api, type AuthStatus } from '../api'
+import { helpUrl } from '../help'
 
 export function Login({ status, onDone }: { status: AuthStatus | null; onDone: (s: AuthStatus) => void }) {
   const [url, setUrl] = useState<string | null>(null)
@@ -37,6 +38,7 @@ export function Login({ status, onDone }: { status: AuthStatus | null; onDone: (
         <img src="/favicon.svg" width={48} height={48} alt="" />
         <h1>ColabConnect</h1>
         <p className="muted">Créez, configurez et exécutez vos notebooks sur Google Colab — avec un serveur MCP intégré pour vos agents IA.</p>
+        <p><a href={helpUrl('quickstart', 'first-run')} target="_blank" rel="noopener noreferrer">Aide · Premiers pas (F1)</a></p>
 
         <ol className="steps">
           <li>

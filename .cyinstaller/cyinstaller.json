@@ -1,0 +1,48 @@
+{
+  "$schema": "https://raw.githubusercontent.com/MrMybal/CyInstaller/main/schema/cyinstaller.schema.json",
+  "schema_version": 1,
+  "app": {
+    "id": "mrmybal.cycolabconnect",
+    "name": "CyColabConnect",
+    "publisher": "CyberAlien",
+    "description": {"en": "Google Colab notebooks, MCP and CyEIP bridge", "fr": "Notebooks Google Colab, MCP et pont CyEIP"},
+    "license": "../LICENSE",
+    "icon": "../backend/src/colabconnect/assets/app.ico"
+  },
+  "source": {"github": "MrMybal/CyColabConnect"},
+  "platforms": {
+    "windows": {"archs": ["x64"], "main_executable": "CyColabConnect.exe"},
+    "linux": {"archs": ["x64"], "main_executable": "CyColabConnect", "min_os": "Ubuntu 24.04 / glibc 2.39"}
+  },
+  "portable": {
+    "windows": true, "linux": true,
+    "config": "UserData/config", "data": "UserData/config",
+    "cache": "UserData/cache", "logs": "UserData/logs",
+    "preserve": ["UserData"]
+  },
+  "install": {
+    "scopes": ["user"], "default_scope": "user",
+    "default_dir": {"user": "{programs}/CyColabConnect"},
+    "allow_custom_dir": true,
+    "launch_after_install": true
+  },
+  "paths": {
+    "config": "{home}/.colabconnect",
+    "data": "{home}/.colabconnect",
+    "extra": [{"path": "{home}/.colabconnect/notebooks", "category": "user_files"}]
+  },
+  "files": {"mutable": []},
+  "options": [],
+  "prerequisites": [],
+  "integration": {"shortcuts": [{"location": "start_menu", "name": "CyColabConnect", "target": "{install_dir}/{app.main_executable}"}]},
+  "linux_packages": {
+    "run": true,
+    "deb": {
+      "enabled": true, "package": "cycolabconnect", "maintainer": "CyberAlien",
+      "depends": "libc6 (>= 2.39), libstdc++6, libcurl4t64 | libcurl4, libgl1, libx11-6",
+      "section": "science", "apt": {"enabled": false}
+    }
+  },
+  "update": {"channels": ["stable", "beta"], "check_interval_hours": 6, "confirm_startup": true, "confirm_attempts": 3},
+  "signing": {"mode": "github"}
+}

@@ -1,0 +1,15 @@
+{
+  "name": "cycolabconnect-documentation",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/export.mjs build",
+    "check": "node scripts/export.mjs check",
+    "verify": "node scripts/verify.mjs",
+    "verify:help": "node scripts/verify-help.mjs"
+  },
+  "dependencies": { "cydoc": "file:vendor/cydoc-0.2.0.tgz" },
+  "devDependencies": { "@playwright/test": "1.65.1" }
+}

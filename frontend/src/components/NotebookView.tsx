@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ACCELERATOR_LABELS, api, type Cell, type Notebook, type Runtime } from '../api'
 import { useEvents } from '../events'
+import { CellLibraryDialog } from './CellLibrary'
 import { CellView, type CellRunState } from './CellView'
 import { SettingsDialog } from './SettingsDialog'
 import { TerminalDrawer } from './Terminal'
@@ -40,7 +41,9 @@ export function NotebookView({ notebookId, runtimes, dark, onError, onRenamed, o
   const [renaming, setRenaming] = useState<string | null>(null)
   const [disconnectMenu, setDisconnectMenu] = useState(false)
   const [showTerminal, setShowTerminal] = useState(false)
+  const [showLibrary,setShowLibrary]=useState(false)
   const pending = useRef(new Map<string, { timer: number; source: string }>())
+  const saving = useRef(new Set<Promise<unknown>>())
 
   const guard = useCallback(
     async <T,>(p: Promise<T>): Promise<T | undefined> => {
@@ -93,7 +96,16 @@ export function NotebookView({ notebookId, runtimes, dark, onError, onRenamed, o
   const updateCell = (cellId: string, patch: Partial<Cell>) =>
     setNb((cur) => (cur ? { ...cur, cells: cur.cells.map((c) => (c.id === cellId ? { ...c, ...patch } : c)) } : cur))
 
-  useEvents((e) => {
+  useEvents(async (e) => {
+    if (e.type === 'app_closing') {
+      await Promise.all(saving.current)
+      await Promise.all(Array.from(pending.current, async ([cellId, edit]) => {
+        clearTimeout(edit.timer)
+        await api.patchCell(notebookId, cellId, { source: edit.source })
+        pending.current.delete(cellId)
+      }))
+      return
+    }
     if (e.notebook_id !== undefined && e.notebook_id !== notebookId) return
     switch (e.type) {
       case 'notebook_changed':
@@ -155,7 +167,16 @@ export function NotebookView({ notebookId, runtimes, dark, onError, onRenamed, o
     if (!p) return
     clearTimeout(p.timer)
     pending.current.delete(cellId)
-    await guard(api.patchCell(notebookId, cellId, { source: p.source }))
+    const save = api.patchCell(notebookId, cellId, { source: p.source })
+    saving.current.add(save)
+    try {
+      await guard(save.catch((error) => {
+        if (!pending.current.has(cellId)) pending.current.set(cellId, p)
+        throw error
+      }))
+    } finally {
+      saving.current.delete(save)
+    }
   }
 
   const focusCell = (cellId: string) => {
@@ -322,6 +343,7 @@ export function NotebookView({ notebookId, runtimes, dark, onError, onRenamed, o
           >
             <FastForward size={15} /> Tout exécuter
           </button>
+          <button onClick={()=>setShowLibrary(true)}>Bibliothèque</button>
           <button className="icon" title="Interrompre" disabled={!runtime} onClick={() => guard(api.interrupt(nb.id))}>
             <Square size={15} />
           </button>
@@ -369,14 +391,17 @@ export function NotebookView({ notebookId, runtimes, dark, onError, onRenamed, o
             onToggleType={() =>
               structural(api.patchCell(nb.id, cell.id, { cell_type: cell.cell_type === 'code' ? 'markdown' : 'code' }))
             }
+            onSaveLibrary={async()=>{const name=prompt('Nom de cette cellule dans la bibliothèque :',cell.source.split('\n')[0].slice(0,60));if(name){try{await api.saveLibraryCell({name,description:'',source:cell.source,cell_type:cell.cell_type});setShowLibrary(true)}catch(e){onError((e as Error).message)}}}}
           />
         ))}
         <div className="add-cells">
           <button onClick={() => addCell('code')}>+ Code</button>
           <button onClick={() => addCell('markdown')}>+ Texte</button>
+          <button onClick={()=>setShowLibrary(true)}>Bibliothèque de cellules</button>
         </div>
       </div>
 
+      {showLibrary&&<CellLibraryDialog notebookId={notebookId} onInserted={()=>void reload()} onClose={()=>setShowLibrary(false)} onError={onError}/>}
       {showTerminal && runtime && (
         <TerminalDrawer endpoint={runtime.endpoint} dark={dark} onClose={() => setShowTerminal(false)} />
       )}

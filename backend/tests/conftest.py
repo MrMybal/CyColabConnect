@@ -21,6 +21,11 @@ from pathlib import Path
 
 _HOME = Path(tempfile.mkdtemp(prefix="colabconnect-test-"))
 os.environ["COLABCONNECT_HOME"] = str(_HOME)
+os.environ["JUPYTER_RUNTIME_DIR"] = str(_HOME / "jupyter-runtime")
+os.environ["JUPYTER_CONFIG_DIR"] = str(_HOME / "jupyter-config")
+os.environ["IPYTHONDIR"] = str(_HOME / "ipython")
+os.environ["PIP_NO_INDEX"] = "1"
+os.environ["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
 
 import keyring  # noqa: E402
 from keyring.backend import KeyringBackend  # noqa: E402

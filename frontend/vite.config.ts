@@ -9,6 +9,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      '/Documentation': { target: backend, changeOrigin: true },
       '/api': { target: backend, ws: true, changeOrigin: true },
       '/mcp': { target: backend, changeOrigin: true },
     },

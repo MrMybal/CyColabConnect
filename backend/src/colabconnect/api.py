@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
+import os
+import sys
+import uuid
+import traceback
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, File, Form, Request, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi import FastAPI, File, Form, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -18,15 +24,23 @@ from . import __version__, config
 from . import settings as app_settings
 from .auth import NotAuthenticatedError
 from .colab_client import ACCELERATORS, ColabApiError
+from .cyeip_bridge import CyEIPBridge
 from .events import bus
 from .kernel import KernelError
+from .lifecycle import EditorShutdown
+from .cell_library import CellLibrary
+from .observability import TelemetryStore, JournalHandler, redact
 from .mcp_server import activity_log, create_mcp
+from .mcp_connections import http_metadata
 from .notebooks import CellNotFound, NotebookNotFound
+from .paths import frontend_dist, installation_root
 from .runtimes import RuntimeNotFound
 from .service import ColabService, validate_accelerator
 from .updater import UpdateError, install_mode, updater
+from .uploads import UploadError, read_blocks
 
 logger = logging.getLogger(__name__)
+request_notebook = ContextVar("request_notebook", default=None)
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
@@ -36,11 +50,7 @@ def _is_local(host_header: str | None, origin: str | None) -> bool:
     if host not in ALLOWED_HOSTS:
         return False
     return not origin or urlsplit(origin).hostname in ALLOWED_HOSTS
-FRONTEND_DIST = Path(
-    __import__("os").environ.get(
-        "COLABCONNECT_FRONTEND", Path(__file__).resolve().parents[3] / "frontend" / "dist"
-    )
-)
+FRONTEND_DIST = frontend_dist()
 
 
 # -- request bodies -----------------------------------------------------------
@@ -103,7 +113,18 @@ class Attach(BaseModel):
 
 class AppSettings(BaseModel):
     auto_stop_minutes: int | None = None
-    github_token: str | None = None
+
+
+class UploadRequestReply(BaseModel):
+    cancelled: bool = False
+    errors: list[str] = []
+
+
+class LibraryCell(BaseModel):
+    name: str
+    description: str = ""
+    source: str
+    cell_type: str = "code"
 
 
 # -- app ------------------------------------------------------------------------
@@ -111,8 +132,13 @@ class AppSettings(BaseModel):
 
 def create_app() -> FastAPI:
     service = ColabService()
+    bridge = CyEIPBridge(service)
+    editor_shutdown = EditorShutdown()
+    telemetry = TelemetryStore(config.APP_DIR / "telemetry.sqlite3")
+    library = CellLibrary(config.APP_DIR / "cell-library.json")
+    service.runtimes.on_resource_sample = telemetry.sample
     mcp = create_mcp(service)
-    mcp_app = mcp.http_app(path="/mcp", host_origin_protection=False)
+    mcp_app = mcp.http_app(path="/mcp", host_origin_protection=False, stateless_http=False)
     tasks: set[asyncio.Task[Any]] = set()
 
     async def _check_updates_periodically():
@@ -121,25 +147,81 @@ def create_app() -> FastAPI:
                 await updater.check()
             await asyncio.sleep(3600)
 
+    async def sample_resources():
+        while True:
+            endpoints = [runtime["endpoint"] for runtime in service.runtimes.list()]
+            await asyncio.gather(*(service.runtimes.resources(endpoint) for endpoint in endpoints), return_exceptions=True)
+            await asyncio.sleep(15)
+
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.loop = asyncio.get_running_loop()
+        bus.add_recorder(telemetry.event)
+        handler = JournalHandler(telemetry)
+        targets = [logging.getLogger(), logging.getLogger("uvicorn"), logging.getLogger("uvicorn.access")]
+        for target in targets:
+            target.addHandler(handler)
+        telemetry.write("INFO", "application", "Démarrage de ColabConnect")
         async with mcp_app.lifespan(app):
             if service.auth.status()["authenticated"]:
                 with contextlib.suppress(Exception):
                     await service.runtimes.refresh()
+            await updater.confirm()
             monitor = asyncio.create_task(service.monitor())
             update_checker = asyncio.create_task(_check_updates_periodically())
-            yield
-            monitor.cancel()
-            update_checker.cancel()
-            await service.aclose()
+            sampler = asyncio.create_task(sample_resources())
+            async def stop_monitors():
+                for task in (monitor, update_checker, sampler):
+                    task.cancel()
+                await asyncio.gather(monitor, update_checker, sampler, return_exceptions=True)
+            app.state.stop_monitors = stop_monitors
+            try:
+                yield
+            finally:
+                pending = [monitor, update_checker, sampler, *tasks]
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
+                await service.aclose()
+                telemetry.write("INFO", "application", "Arrêt normal de ColabConnect")
+                for target in targets:
+                    target.removeHandler(handler)
+                bus.remove_recorder(telemetry.event)
+                await asyncio.to_thread(telemetry.close)
 
     app = FastAPI(title="ColabConnect", version=__version__, lifespan=lifespan)
     app.state.service = service
+    app.state.cyeip_bridge = bridge
+    app.state.editor_shutdown = editor_shutdown
+    app.state.telemetry = telemetry
+    app.state.library = library
+    app.state.mcp_connections = mcp.connections
+    app.state.shutting_down = False
+
+    @app.middleware("http")
+    async def request_journal(request: Request, call_next):
+        if app.state.shutting_down and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            return JSONResponse({"detail": "CyColabConnect est en cours de fermeture."}, status_code=503)
+        path = request.url.path
+        notebook = path.split("/")[3] if path.startswith("/api/notebooks/") else None
+        token = request_notebook.set(notebook)
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            telemetry.write("ERROR", "http", f"{request.method} {path}: {type(exc).__name__}: {exc}", notebook, detail={"traceback": traceback.format_exc()})
+            raise
+        finally:
+            request_notebook.reset(token)
+        if response.status_code >= 400 or request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            telemetry.write("ERROR" if response.status_code >= 400 else "INFO", "http",
+                            f"{request.method} {path} · HTTP {response.status_code}", notebook)
+        return response
 
     # -- errors -------------------------------------------------------------
 
     def _err(status: int, exc: Exception) -> JSONResponse:
+        telemetry.write("ERROR" if status >= 500 else "WARNING", type(exc).__name__, str(exc), request_notebook.get(),
+                        detail={"traceback": "".join(traceback.format_exception(exc))})
         return JSONResponse({"detail": str(exc)}, status_code=status)
 
     app.add_exception_handler(NotAuthenticatedError, lambda r, e: _err(401, e))
@@ -149,6 +231,7 @@ def create_app() -> FastAPI:
     app.add_exception_handler(ColabApiError, lambda r, e: _err(502, e))
     app.add_exception_handler(KernelError, lambda r, e: _err(502, e))
     app.add_exception_handler(UpdateError, lambda r, e: _err(409, e))
+    app.add_exception_handler(UploadError, lambda r, e: _err(502, e))
 
     def background(coro: Any, *, notebook_id: str | None = None) -> None:
         async def runner():
@@ -170,8 +253,14 @@ def create_app() -> FastAPI:
         return {
             "version": __version__,
             "mcp_url": f"{base}/mcp",
+            "cyeip_url": f"ws://{config.HOST}:{config.PORT}/cyeip",
             "notebooks_dir": str(service.notebooks.root),
             "backend_dir": str(Path(__file__).resolve().parents[2]),
+            "mcp_stdio": (
+                  {"command": str(Path(sys.executable).with_name("CyColabConnect-cli" + (".exe" if os.name == "nt" else ""))), "args": ["mcp-stdio", "--url", f"{base}/mcp"]}
+                if getattr(sys, "frozen", False) else
+                {"command": "uv", "args": ["--directory", str(Path(__file__).resolve().parents[2]), "run", "colabconnect", "mcp-stdio", "--url", f"{base}/mcp"]}
+            ),
             "install_mode": install_mode(),
             "accelerators": ACCELERATORS,
         }
@@ -179,6 +268,65 @@ def create_app() -> FastAPI:
     @app.get("/api/activity")
     async def activity():
         return list(activity_log)
+
+    @app.get("/api/logs")
+    async def logs(q: str = "", notebook_id: str | None = None, endpoint: str | None = None,
+                   level: str | None = None, before: int | None = None, limit: int = Query(200, ge=1, le=1000), since: float | None = None):
+        return await asyncio.to_thread(telemetry.logs, q, notebook_id, endpoint, level, before, limit, since)
+
+    @app.get("/api/logs/export")
+    async def export_logs(q: str = "", notebook_id: str | None = None, endpoint: str | None = None,
+                          level: str | None = None, since: float | None = None):
+        def lines():
+            before = None
+            while True:
+                result = telemetry.logs(q, notebook_id, endpoint, level, before, 1000, since)
+                for entry in result["entries"]:
+                    yield json.dumps(entry, ensure_ascii=False) + "\n"
+                if not result["has_more"]:
+                    break
+                before = result["entries"][-1]["id"]
+        return StreamingResponse(lines(), media_type="application/x-ndjson", headers={"Content-Disposition": 'attachment; filename="colabconnect-journal.jsonl"'})
+
+    @app.get("/api/mcp/connections")
+    async def mcp_connections(notebook_id: str | None = None):
+        return mcp.connections.list(notebook_id)
+
+    @app.get("/api/library")
+    async def library_list():
+        return library.list()
+
+    @app.post("/api/library")
+    async def library_save(body: LibraryCell):
+        return library.save(body.model_dump())
+
+    @app.put("/api/library/{item_id}")
+    async def library_update(item_id: str, body: LibraryCell):
+        return library.save(body.model_dump(), item_id)
+
+    @app.delete("/api/library/{item_id}")
+    async def library_delete(item_id: str):
+        library.delete(item_id)
+        return {"ok": True}
+
+    @app.get("/api/drive")
+    async def drive_prompts():
+        return service.runtimes.drive_prompts()
+
+    @app.post("/api/drive/{prompt_id}/{action}")
+    async def drive_action(prompt_id: str, action: str):
+        if action not in ("retry", "cancel"):
+            raise ValueError("Action Drive inconnue.")
+        service.runtimes.drive_action(prompt_id, action)
+        return {"ok": True}
+
+    @app.get("/api/cyeip")
+    async def cyeip_info():
+        return bridge.info()
+
+    @app.websocket("/cyeip")
+    async def cyeip_websocket(ws: WebSocket):
+        await bridge.websocket(ws)
 
     @app.get("/api/auth/status")
     async def auth_status():
@@ -229,26 +377,48 @@ def create_app() -> FastAPI:
 
     @app.websocket("/api/runtimes/{endpoint}/terminal")
     async def terminal(ws: WebSocket, endpoint: str):
-        """Bridges the browser terminal to the runtime's /colab/tty websocket."""
+        """Translate between the browser and Jupyter terminal protocols."""
         await ws.accept()
         try:
             async with service.runtimes.terminal(endpoint) as remote:
+                # Kept as a separate message so old clients still accept stdout.
+                await ws.send_json({"ready": True})
+                notebook_id=service.runtimes.get(endpoint).get("notebook_id")
+                telemetry.write("INFO","terminal","Terminal connecté",notebook_id,endpoint)
 
                 async def upstream():
                     while True:
-                        await remote.send(await ws.receive_text())
+                        incoming = await ws.receive_json()
+                        if incoming.get("command") and isinstance(incoming.get("data"), str):
+                            telemetry.write("INFO", "terminal.command", incoming["data"], notebook_id, endpoint)
+                        match incoming:
+                            case {"data": str(data)}:
+                                await remote.send(json.dumps(["stdin", data]))
+                            case {"rows": int(rows), "cols": int(cols)} if rows > 0 and cols > 0:
+                                await remote.send(json.dumps(["set_size", rows, cols, 0, 0]))
 
                 async def downstream():
                     async for message in remote:
-                        await ws.send_text(message if isinstance(message, str) else message.decode())
+                        match json.loads(message):
+                            case ["stdout", str(data)]:
+                                await ws.send_json({"data": data})
+                                telemetry.write("INFO", "terminal.output", data, notebook_id, endpoint)
+                            case ["disconnect", *_]:
+                                return
 
                 tasks_ = [asyncio.create_task(upstream()), asyncio.create_task(downstream())]
-                done, pending = await asyncio.wait(tasks_, return_when=asyncio.FIRST_COMPLETED)
-                for t in pending:
-                    t.cancel()
+                try:
+                    done, _ = await asyncio.wait(tasks_, return_when=asyncio.FIRST_COMPLETED)
+                    for task in done:
+                        task.result()
+                finally:
+                    for task in tasks_:
+                        task.cancel()
+                    await asyncio.gather(*tasks_, return_exceptions=True)
         except WebSocketDisconnect:
             return
         except Exception as e:
+            telemetry.write("ERROR", "terminal", str(e), endpoint=endpoint)
             with contextlib.suppress(Exception):
                 await ws.send_json({"data": f"\r\n\x1b[31m[ColabConnect] Terminal indisponible : {e}\x1b[0m\r\n"})
         with contextlib.suppress(Exception):
@@ -277,18 +447,15 @@ def create_app() -> FastAPI:
 
     @app.post("/api/update/install")
     async def update_install():
-        result = await updater.install()
-        restart = getattr(app.state, "request_restart", None)
-        if restart is None:
-            result["restart"] = "manual"
-        else:
-            asyncio.get_running_loop().call_later(1.0, restart)
-            result["restart"] = "auto"
-        return result
+        return await updater.install()
 
     @app.get("/api/runtimes/{endpoint}/resources")
     async def runtime_resources(endpoint: str):
         return await service.runtimes.resources(endpoint)
+
+    @app.get("/api/runtimes/{endpoint}/resources/history")
+    async def resource_history(endpoint: str, hours: float = Query(24, gt=0, le=720)):
+        return await asyncio.to_thread(telemetry.history, endpoint, hours)
 
     @app.get("/api/runtimes/{endpoint}/files")
     async def list_files(endpoint: str, path: str = "content"):
@@ -296,8 +463,34 @@ def create_app() -> FastAPI:
 
     @app.post("/api/runtimes/{endpoint}/files")
     async def upload_file(endpoint: str, file: UploadFile = File(...), directory: str = Form("content")):
+        if file.size is None or not file.filename:
+            raise ValueError("Nom ou taille du fichier manquant.")
         remote = f"{directory.strip('/')}/{file.filename}"
-        return await service.runtimes.upload_file(endpoint, remote, await file.read())
+        return await service.runtimes.upload_file(endpoint, remote, read_blocks(file.read), file.size)
+
+    @app.put("/api/runtimes/{endpoint}/files")
+    async def stream_upload(
+        request: Request, endpoint: str, name: str, size: int = Query(ge=0),
+        directory: str = "content", request_id: str | None = None,
+        transfer_id: str | None = None,
+    ):
+        if not name or "/" in name or "\\" in name:
+            raise ValueError("Nom de fichier invalide.")
+        remote = f"{directory.strip('/')}/{name}"
+        return await service.runtimes.upload_file(endpoint, remote, request.stream(), size, request_id=request_id, transfer_id=transfer_id)
+
+    @app.post("/api/uploads/{transfer_id}/cancel")
+    async def cancel_upload(transfer_id: str):
+        return {"cancelled": service.runtimes.uploads.cancel(transfer_id)}
+
+    @app.get("/api/uploads")
+    async def upload_activity():
+        return {"transfers": service.runtimes.uploads.list(), "requests": service.runtimes.uploads.prompts()}
+
+    @app.post("/api/uploads/requests/{request_id}")
+    async def finish_upload_request(request_id: str, reply: UploadRequestReply):
+        service.runtimes.uploads.finish_request(request_id, reply.cancelled, reply.errors)
+        return {"ok": True}
 
     @app.get("/api/runtimes/{endpoint}/files/download")
     async def download_file(endpoint: str, path: str):
@@ -448,15 +641,41 @@ def create_app() -> FastAPI:
     @app.websocket("/api/events")
     async def events(ws: WebSocket):
         await ws.accept()
+        client = uuid.uuid4().hex
+        editor_shutdown.clients.add(client)
+
+        async def receive_acknowledgements():
+            while True:
+                reply = await ws.receive_json()
+                if isinstance(reply, dict) and reply.get("type") == "shutdown_ready":
+                    editor_shutdown.acknowledge(client, reply.get("request_id", ""), reply.get("saved") is True)
+
         with bus.subscribe() as queue:
+            receiver = asyncio.create_task(receive_acknowledgements())
             try:
                 while True:
-                    event = await queue.get()
-                    await ws.send_json(event)
+                    next_event = asyncio.create_task(queue.get())
+                    try:
+                        done, _ = await asyncio.wait([next_event, receiver], return_when=asyncio.FIRST_COMPLETED)
+                        if receiver in done:
+                            receiver.result()
+                            return
+                        await ws.send_json(next_event.result())
+                    finally:
+                        next_event.cancel()
             except (WebSocketDisconnect, RuntimeError):
                 pass
+            finally:
+                receiver.cancel()
+                await asyncio.gather(receiver, return_exceptions=True)
+                editor_shutdown.clients.discard(client)
+                editor_shutdown.acknowledge(client, editor_shutdown.request_id, False)
 
     # -- MCP + frontend -------------------------------------------------------------------
+
+    documentation = installation_root() / "Documentation"
+    if (documentation / "Documentation.html").is_file():
+        app.mount("/Documentation", StaticFiles(directory=documentation), name="documentation")
 
     if FRONTEND_DIST.is_dir():
         app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
@@ -496,6 +715,23 @@ class LocalDispatcher:
                 return
             path = scope["path"]
             if path == "/mcp" or path.startswith("/mcp/"):
-                await self.mcp_app(scope, receive, send)
+                if self.api.state.shutting_down and scope["type"] == "http" and scope["method"] == "POST":
+                    await JSONResponse({"detail": "CyColabConnect est en cours de fermeture."}, status_code=503)(scope, receive, send)
+                    return
+                metadata = {"session_id": headers.get("mcp-session-id")}
+                token = http_metadata.set(metadata)
+                async def tracked_send(message):
+                    if message["type"] == "http.response.start":
+                        session = next((value.decode() for key, value in message.get("headers", []) if key.lower() == b"mcp-session-id"), None)
+                        if session:
+                            metadata["session_id"] = session
+                            self.api.state.mcp_connections.touch(session, metadata.get("name"), metadata.get("version"))
+                    await send(message)
+                try:
+                    await self.mcp_app(scope, receive, tracked_send)
+                finally:
+                    http_metadata.reset(token)
+                if scope.get("method") == "DELETE" and headers.get("mcp-session-id"):
+                    self.api.state.mcp_connections.close(headers["mcp-session-id"])
                 return
         await self.api(scope, receive, send)

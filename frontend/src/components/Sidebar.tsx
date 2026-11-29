@@ -7,6 +7,8 @@ type Props = {
   runtimes: Runtime[]
   selected: string | null
   onSelect: (id: string) => void
+  onSelectRuntime: (endpoint:string) => void
+  selectedRuntime: string | null
   onChanged: () => void
   onError: (m: string) => void
 }
@@ -18,7 +20,7 @@ function idleLabel(ts: number | null) {
   return minutes < 60 ? `inactif ${minutes} min` : `inactif ${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
-export function Sidebar({ notebooks, runtimes, selected, onSelect, onChanged, onError }: Props) {
+export function Sidebar({ notebooks, runtimes, selected, onSelect, onSelectRuntime, selectedRuntime, onChanged, onError }: Props) {
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
   const [accel, setAccel] = useState('NONE')
@@ -120,7 +122,7 @@ export function Sidebar({ notebooks, runtimes, selected, onSelect, onChanged, on
       </div>
       <ul className="rt-list">
         {runtimes.map((r) => (
-          <li key={r.endpoint}>
+          <li key={r.endpoint} className={selectedRuntime===r.endpoint?'active':''} onClick={()=>onSelectRuntime(r.endpoint)} tabIndex={0} role="button" onKeyDown={e=>{if(e.key==='Enter'||e.key===' ')onSelectRuntime(r.endpoint)}}>
             <Cpu size={14} />
             <div className="rt-info">
               <span>
@@ -136,7 +138,8 @@ export function Sidebar({ notebooks, runtimes, selected, onSelect, onChanged, on
             <button
               className="icon danger"
               title="Arrêter ce runtime"
-              onClick={async () => {
+              onClick={async (event) => {
+                event.stopPropagation()
                 if (!confirm('Arrêter ce runtime ? Les fichiers et variables en mémoire seront perdus.')) return
                 try {
                   await api.stopRuntime(r.endpoint)

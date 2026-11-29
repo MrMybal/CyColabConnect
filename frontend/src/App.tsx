@@ -1,15 +1,20 @@
-import { Activity, ArrowUpCircle, Bot, FolderOpen, Loader2, LogOut, PanelRightClose, PanelRightOpen, Settings, X } from 'lucide-react'
+import { Activity, ArrowUpCircle, Bot, FolderOpen, Loader2, LogOut, PanelRightClose, PanelRightOpen, Settings, Upload } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { api, type AppEvent, type AuthStatus, type Info, type Notebook, type NotebookSummary, type Runtime, type UpdateStatus, type Usage } from './api'
+import { api, sendFiles, type AppEvent, type AuthStatus, type Info, type Notebook, type NotebookSummary, type Runtime, type Transfer, type UpdateStatus, type UploadRequest, type Usage } from './api'
 import { AppSettingsDialog } from './components/AppSettingsDialog'
 import { Login } from './components/Login'
 import { NotebookView } from './components/NotebookView'
-import { FilesPanel, McpPanel, ResourcesPanel } from './components/SidePanels'
+import { FilesPanel, McpPanel } from './components/SidePanels'
 import { Sidebar } from './components/Sidebar'
 import { useEvents, useEventsConnected } from './events'
+import { ResourcesPanel as ResourceMonitor, LogsPanel, McpSessions } from './components/ObservabilityPanels'
+import { TransferCenter } from './components/TransferCenter'
+import { DriveConsent } from './components/DriveConsent'
+import { useUploadQueue } from './transfers'
+import { contextualHelp } from './help'
 
 type Toast = { id: number; message: string; kind: 'error' | 'info' }
-type Tab = 'files' | 'resources' | 'mcp'
+type Tab = 'files' | 'resources' | 'mcp' | 'logs' | 'transfers'
 
 const storage = {
   get: (k: string) => {
@@ -55,12 +60,29 @@ export default function App() {
   const [panelOpen, setPanelOpen] = useState(() => storage.get('cc.panel') !== '0')
   const [activity, setActivity] = useState<AppEvent[]>([])
   const [toasts, setToasts] = useState<Toast[]>([])
-  const [driveUrl, setDriveUrl] = useState<string | null>(null)
+  const [drivePrompts,setDrivePrompts]=useState<any[]>([])
+  const [selectedRuntime,setSelectedRuntime]=useState<string|null>(null)
+  const [globalLogs,setGlobalLogs]=useState(false)
+  const uploadQueue=useUploadQueue()
+  const [transfers, setTransfers] = useState<Transfer[]>([])
+  const [uploadRequests, setUploadRequests] = useState<UploadRequest[]>([])
+  const [handlingUploads, setHandlingUploads] = useState<string[]>([])
 
   const [showSettings, setShowSettings] = useState(false)
+  const [closing, setClosing] = useState(false)
   const [update, setUpdate] = useState<UpdateStatus | null>(null)
-  const [restarting, setRestarting] = useState<string | null>(null)
   const [, setTick] = useState(0)
+
+  const documentationUrl = contextualHelp(Boolean(auth?.authenticated), showSettings, globalLogs, panelOpen ? tab : null, Boolean(selected))
+  useEffect(() => {
+    const openHelp = (event: KeyboardEvent) => {
+      if (event.key !== 'F1' || event.ctrlKey || event.altKey || event.metaKey) return
+      event.preventDefault()
+      window.open(documentationUrl, '_blank', 'noopener,noreferrer')
+    }
+    window.addEventListener('keydown', openHelp)
+    return () => window.removeEventListener('keydown', openHelp)
+  }, [documentationUrl])
 
   const toast = useCallback((message: string, kind: Toast['kind'] = 'error') => {
     const id = Date.now() + Math.random()
@@ -86,31 +108,9 @@ export default function App() {
     api.updateStatus().then(setUpdate).catch(() => {})
   }, [])
 
-  const onInstalled = (version: string, restart: 'auto' | 'manual') => {
+  const onUpdateOpened = () => {
     setShowSettings(false)
-    if (restart === 'manual') {
-      toast(`Version ${version} installée : relancez ColabConnect pour l'utiliser.`, 'info')
-      return
-    }
-    setRestarting(version)
-    // Wait for the server to come back with the new version, then reload.
-    const started = Date.now()
-    const poll = setInterval(async () => {
-      try {
-        const info = await api.info()
-        if (info.version === version) {
-          clearInterval(poll)
-          location.reload()
-        }
-      } catch {
-        /* server restarting */
-      }
-      if (Date.now() - started > 120_000) {
-        clearInterval(poll)
-        setRestarting(null)
-        toast("Le redémarrage prend du temps : relancez ColabConnect manuellement si besoin.", 'info')
-      }
-    }, 1500)
+    toast('Fenêtre CyInstaller ouverte. Choisissez la mise à jour ou « Plus tard ». Après la relance, actualisez cette page.', 'info')
   }
 
   useEffect(() => {
@@ -132,8 +132,43 @@ export default function App() {
   useEffect(() => storage.set('cc.tab', tab), [tab])
   useEffect(() => storage.set('cc.panel', panelOpen ? '1' : '0'), [panelOpen])
 
+  useEffect(() => {
+    if (!connected) return
+    api.drivePrompts().then(setDrivePrompts).catch(()=>{})
+    api.uploads().then((result) => {
+      setTransfers(result.transfers)
+      setUploadRequests(result.requests)
+    }).catch((e) => toast(e.message))
+  }, [connected, toast])
+
+  const handleUploadRequest = async (prompt: UploadRequest, files?: File[]) => {
+    if (files?.length === 0) return
+    setHandlingUploads((current) => [...current, prompt.id])
+    try {
+      if (files) {
+        if (prompt.notebook_id) setSelected(prompt.notebook_id)
+        setTab('files')
+        setPanelOpen(true)
+      }
+      const errors = files ? await sendFiles(prompt.endpoint, prompt.directory, files, prompt.id) : []
+      await api.finishUploadRequest(prompt.id, !files, errors)
+      for (const error of errors) toast(error)
+    } catch (e) {
+      toast((e as Error).message)
+    } finally {
+      setHandlingUploads((current) => current.filter((id) => id !== prompt.id))
+    }
+  }
+
   useEvents((e) => {
     switch (e.type) {
+      case 'app_closing':
+        setClosing(true)
+        break
+      case 'close_cancelled':
+        setClosing(false)
+        toast(e.message)
+        break
       case 'runtimes':
         setRuntimes(e.runtimes)
         loadUsage()
@@ -161,10 +196,21 @@ export default function App() {
         setUpdate(e as unknown as UpdateStatus)
         break
       case 'drive_auth_required':
-        setDriveUrl(e.url)
-        break
       case 'drive_auth_done':
-        setDriveUrl(null)
+      case 'drive_auth_failed':
+        setDrivePrompts(prompts=>[...prompts.filter(p=>p.id!==e.id),e])
+        break
+      case 'upload_requests':
+        setUploadRequests(e.requests)
+        break
+      case 'upload_progress':
+        setTransfers((list) => {
+          const transfer: Transfer = e.transfer
+          const updated = [transfer, ...list.filter((item) => item.id !== transfer.id)]
+            .sort((a, b) => b.started_at - a.started_at)
+          const active = updated.filter((item) => item.finished_at === null)
+          return [...active, ...updated.filter((item) => item.finished_at !== null).slice(0, 50)]
+        })
         break
       case 'mcp_call':
         setActivity((list) => {
@@ -182,10 +228,12 @@ export default function App() {
   })
 
   if (!auth) return null
-  if (!auth.authenticated) return <Login status={auth} onDone={setAuth} />
+  if (!auth.authenticated) return <><Login status={auth} onDone={setAuth} /><button className="login-journal" onClick={()=>setGlobalLogs(true)}>Journal de l’application</button>{globalLogs&&<div className="modal-backdrop"><div className="modal log-modal"><button onClick={()=>setGlobalLogs(false)}>Fermer</button><LogsPanel/></div></div>}</>
 
   const selectedExists = selected && notebooks.some((n) => n.id === selected)
   const runningAgent = activity.some((a) => a.status === 'running')
+  const focusedRuntime=selectedRuntime?runtimes.find(r=>r.endpoint===selectedRuntime)??null:selectedExists&&current?.id===selected?current.runtime:null
+  const activeTransfers=new Set([...transfers,...uploadQueue].filter(t=>['queued','sending','finishing'].includes(t.status)).map(t=>t.id)).size
 
   return (
     <div className={`app ${panelOpen ? 'with-panel' : ''}`}>
@@ -196,6 +244,9 @@ export default function App() {
         </div>
         {!connected && <span className="status-pill busy">Reconnexion au serveur…</span>}
         <div className="spacer" />
+        <a className="button" href={documentationUrl} target="_blank" rel="noopener noreferrer" title="Ouvrir l’aide du panneau courant (F1)">Aide</a>
+        <button onClick={()=>{setTab('transfers');setPanelOpen(true)}}><Upload size={14}/>Transferts {activeTransfers>0&&<span className="badge on">{activeTransfers}</span>}</button>
+        <button onClick={()=>{setGlobalLogs(true)}}>Journal de l’app</button>
         {usage?.balance != null && (
           <span className="usage" title="Unités de calcul Colab">
             {usage.balance.toFixed(1)} UC{usage.rate_per_hour ? ` · ${usage.rate_per_hour.toFixed(2)}/h` : ''}
@@ -224,24 +275,15 @@ export default function App() {
         </button>
       </header>
 
-      {driveUrl && (
-        <div className="banner">
-          Le notebook demande l'accès à Google Drive.{' '}
-          <a href={driveUrl} target="_blank" rel="noreferrer noopener">
-            Autoriser l'accès
-          </a>{' '}
-          — l'exécution reprend automatiquement.
-          <button className="icon" onClick={() => setDriveUrl(null)}>
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      <div className="drive-prompts"><DriveConsent prompts={drivePrompts} onError={toast}/></div>
 
       <Sidebar
         notebooks={notebooks}
         runtimes={runtimes}
-        selected={selected}
-        onSelect={setSelected}
+        selected={selectedRuntime?null:selected}
+        onSelect={id=>{setSelectedRuntime(null);setSelected(id)}}
+        selectedRuntime={selectedRuntime}
+        onSelectRuntime={endpoint=>{setSelectedRuntime(endpoint);setTab('resources');setPanelOpen(true)}}
         onChanged={() => {
           loadNotebooks()
           loadRuntimes(false)
@@ -250,7 +292,33 @@ export default function App() {
       />
 
       <main className="main">
-        {selectedExists ? (
+        {uploadRequests.map((prompt) => {
+          const sending = Boolean(prompt.active) || handlingUploads.includes(prompt.id)
+          return (
+            <section key={prompt.id} className="upload-request" aria-label="Demande d’envoi du notebook">
+              <div>
+                <strong>{prompt.notebook_id ?? 'Le notebook'}</strong>
+                <div className="muted">Fichiers demandés dans <code>/{prompt.directory}</code></div>
+              </div>
+              {sending ? <span role="status"><Loader2 size={14} className="spin" /> Envoi en cours</span> : (
+                <>
+                  <label className="button upload-picker">
+                    <Upload size={14} /> Choisir les fichiers
+                    <input type="file" multiple aria-label="Choisir les fichiers pour le notebook" onChange={(event) => {
+                      const files = Array.from(event.target.files ?? [])
+                      event.target.value = ''
+                      handleUploadRequest(prompt, files)
+                    }} />
+                  </label>
+                  <button onClick={() => handleUploadRequest(prompt)}>Annuler</button>
+                </>
+              )}
+            </section>
+          )
+        })}
+        {selectedRuntime&&focusedRuntime ? <div className="runtime-overview"><h2>{focusedRuntime.accelerator==='NONE'?'CPU':focusedRuntime.accelerator} · Runtime Colab</h2><code>{focusedRuntime.endpoint}</code><p>{focusedRuntime.managed?'Créé par ColabConnect':'Runtime externe · ouvert depuis Colab web ou une autre application'}</p><p className="muted">{focusedRuntime.kernel_connected?`Kernel : ${focusedRuntime.kernel_state}`:'Les mesures et fichiers sont accessibles sans créer ni démarrer un kernel.'}</p><a className="button" href={focusedRuntime.colab_url} target="_blank" rel="noreferrer">Ouvrir dans Colab</a>
+          <div className="runtime-actions"><button onClick={async()=>{try{const nb=await api.createNotebook('Runtime '+focusedRuntime.accelerator,focusedRuntime.accelerator,focusedRuntime.high_mem);await api.attach(nb.id,focusedRuntime.endpoint);setSelectedRuntime(null);setSelected(nb.id);void loadNotebooks();void loadRuntimes(false)}catch(e){toast((e as Error).message)}}}>Créer un notebook lié à ce runtime</button></div>
+          <p className="muted small">Cliquez sur Fichiers, Ressources ou Journal à droite pour inspecter cette VM. Son rattachement est facultatif.</p></div> : selectedExists ? (
           <NotebookView
             key={selected}
             notebookId={selected!}
@@ -283,33 +351,31 @@ export default function App() {
             <button className={tab === 'mcp' ? 'active' : ''} onClick={() => setTab('mcp')}>
               <Bot size={14} /> Agent MCP {runningAgent && <span className="dot" />}
             </button>
+            <button className={tab==='logs'?'active':''} onClick={()=>setTab('logs')}>Journal</button>
+            <button className={tab==='transfers'?'active':''} onClick={()=>setTab('transfers')}>Transferts</button>
           </div>
           <div className="panel-body">
-            {tab === 'files' && <FilesPanel key={current?.runtime?.endpoint} runtime={selectedExists ? current?.runtime ?? null : null} onError={toast} />}
-            {tab === 'resources' && <ResourcesPanel runtime={selectedExists ? current?.runtime ?? null : null} />}
-            {tab === 'mcp' && <McpPanel info={info} activity={activity} />}
+            {tab === 'files' && <FilesPanel key={focusedRuntime?.endpoint} runtime={focusedRuntime} transfers={transfers} onError={toast} />}
+            {tab === 'resources' && <ResourceMonitor key={focusedRuntime?.endpoint} runtime={focusedRuntime} />}
+            {tab === 'mcp' && <><McpSessions notebookId={selectedRuntime?null:selected}/><McpPanel info={info} activity={activity.filter(a=>selectedRuntime||!selected||a.notebook_id===selected)} /></>}
+            {tab==='logs'&&<LogsPanel notebookId={selectedRuntime?null:selected} endpoint={selectedRuntime??undefined}/>}
+            {tab==='transfers'&&<TransferCenter transfers={transfers}/>}
           </div>
         </aside>
       )}
 
+      {globalLogs&&<div className="modal-backdrop"><div className="modal log-modal"><div className="modal-head"><h2>Journal complet de l’application</h2><button onClick={()=>setGlobalLogs(false)}>Fermer</button></div><LogsPanel/></div></div>}
       {showSettings && (
         <AppSettingsDialog
           onClose={() => setShowSettings(false)}
           onError={toast}
           update={update}
           onUpdateStatus={setUpdate}
-          onInstalled={onInstalled}
+          onOpened={onUpdateOpened}
         />
       )}
 
-      {restarting && (
-        <div className="modal-backdrop">
-          <div className="modal restarting">
-            <Loader2 className="spin" /> Installation de la version {restarting} et redémarrage…
-          </div>
-        </div>
-      )}
-
+      {closing && <div className="modal-backdrop"><div className="modal"><Loader2 className="spin" /> Enregistrement et fermeture pour la mise à jour…</div></div>}
       <div className="toasts">
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.kind}`} onClick={() => setToasts((l) => l.filter((x) => x.id !== t.id))}>

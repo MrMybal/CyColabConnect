@@ -83,12 +83,19 @@ async def test_run_notebook_with_setup(service, fake_colab):
 async def test_interrupt_long_running_cell(service):
     import asyncio
 
-    nb = service.notebooks.create("interrupt", cells=[{"cell_type": "code", "source": "import time\nfor _ in range(600):\n    time.sleep(0.1)"}])
+    nb = service.notebooks.create("interrupt", cells=[{"cell_type": "code", "source": "import time\nprint('interrupt-ready', flush=True)\nfor _ in range(600):\n    time.sleep(0.1)"}])
     cell_id = service.notebooks.to_json(nb)["cells"][0]["id"]
     try:
         await service.connect(nb)
-        task = asyncio.create_task(service.run_cell(nb, cell_id))
-        await asyncio.sleep(2)
+        with bus.subscribe() as events:
+            task = asyncio.create_task(service.run_cell(nb, cell_id))
+            # Interrupt the executing cell, rather than a kernel still starting.
+            async with asyncio.timeout(30):
+                while True:
+                    event = await events.get()
+                    if (event.get("type") == "cell_output" and event.get("cell_id") == cell_id
+                            and "interrupt-ready" in str(event.get("outputs", []))):
+                        break
         await service.interrupt(nb)
         result = await asyncio.wait_for(task, 20)
         assert result.status == "error"

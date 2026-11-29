@@ -10,8 +10,6 @@ from . import config
 DEFAULTS: dict[str, Any] = {
     # Release managed runtimes idle for this many minutes (0 = never).
     "auto_stop_minutes": 60,
-    # GitHub token used to check/download releases of a private repository.
-    "github_token": "",
 }
 
 _PATH = config.APP_DIR / "settings.json"
@@ -26,10 +24,7 @@ def load() -> dict[str, Any]:
 
 
 def public() -> dict[str, Any]:
-    """Settings safe to send to the UI (the token is never echoed back)."""
-    data = load()
-    data["has_github_token"] = bool(data.pop("github_token"))
-    return data
+    return load()
 
 
 def update(**changes: Any) -> dict[str, Any]:
@@ -39,8 +34,6 @@ def update(**changes: Any) -> dict[str, Any]:
         if minutes < 0:
             raise ValueError("auto_stop_minutes doit être >= 0")
         current["auto_stop_minutes"] = minutes
-    if "github_token" in changes:
-        current["github_token"] = str(changes["github_token"]).strip()
     config.ensure_dirs()
     _PATH.write_text(json.dumps(current, indent=2))
     return current

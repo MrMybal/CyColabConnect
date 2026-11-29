@@ -92,39 +92,56 @@ async def test_runtime_reclaimed_by_colab(service, fake_colab):
         await service.aclose()
 
 
-async def test_terminal_bridge(fake_colab, monkeypatch):
-    """Browser <-> /api/runtimes/{ep}/terminal <-> fake /colab/tty."""
+async def test_terminal_bridge(monkeypatch):
+    """Exercise terminal creation, the Jupyter wire protocol, and cleanup."""
     import threading
+    from urllib.parse import parse_qs, urlsplit
 
     import httpx
     import uvicorn
 
     from colabconnect.api import create_app
-    from conftest import FakeCreds, _free_port, _wait_http
+    from conftest import _free_port, _wait_http
 
-    received: list[dict] = []
+    endpoint = "cpu-test"
+    received: list[list] = []
+    closed = threading.Event()
 
     async def fake_tty(ws):
-        await ws.send(json.dumps({"data": "$ "}))
+        url = urlsplit(ws.request.path)
+        assert url.path == "/proxy/terminals/websocket/1"
+        assert parse_qs(url.query)["colab-runtime-proxy-token"] == ["proxy-token"]
+        assert ws.request.headers["X-Colab-Runtime-Proxy-Token"] == "proxy-token"
+        await ws.send(json.dumps(["setup", {}]))
+        await ws.send(json.dumps(["stdout", "$ "]))
         async for raw in ws:
             msg = json.loads(raw)
             received.append(msg)
-            if "data" in msg:
-                await ws.send(json.dumps({"data": msg["data"].upper()}))
+            if msg[0] == "stdin":
+                await ws.send(json.dumps(["stdout", msg[1].upper()]))
 
     async with websockets.serve(fake_tty, "127.0.0.1", 0) as tty_server:
         tty_port = tty_server.sockets[0].getsockname()[1]
 
         app = create_app()
-        service = app.api.state.service
-        service.client.domain = fake_colab[0]
-        service.auth._creds = FakeCreds()
-        service.auth._method = "oauth"
+        manager = app.api.state.service.runtimes
+        manager._records[endpoint] = {
+            "endpoint": endpoint, "accelerator": "NONE", "variant": "DEFAULT", "high_mem": False,
+            "proxy_url": f"http://127.0.0.1:{tty_port}/proxy/",
+            "proxy_token": "proxy-token", "token_expires_at": float("inf"),
+        }
 
-        async def tty_url(_endpoint):
-            return f"ws://127.0.0.1:{tty_port}/colab/tty"
+        async def terminal_request(runtime_endpoint, method, path, **kwargs):
+            assert runtime_endpoint == endpoint
+            if method == "POST":
+                assert path == "/api/terminals"
+                assert kwargs["json"] == {"cwd": "/content"}
+                return httpx.Response(200, json={"name": "1"})
+            assert (method, path) == ("DELETE", "/api/terminals/1")
+            closed.set()
+            return httpx.Response(204)
 
-        monkeypatch.setattr(service.runtimes, "tty_url", tty_url)
+        monkeypatch.setattr(manager, "_runtime_request", terminal_request)
 
         port = _free_port()
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
@@ -134,8 +151,9 @@ async def test_terminal_bridge(fake_colab, monkeypatch):
         await asyncio.to_thread(_wait_http, base + "/api/info")
         try:
             async with httpx.AsyncClient(base_url=base, timeout=30) as http:
-                endpoint = (await http.post("/api/runtimes", json={"accelerator": "NONE"})).json()["endpoint"]
-                async with websockets.connect(f"ws://127.0.0.1:{port}/api/runtimes/{endpoint}/terminal") as ws:
+                terminal_url = f"ws://127.0.0.1:{port}/api/runtimes/{endpoint}/terminal"
+                async with websockets.connect(terminal_url) as ws:
+                    assert json.loads(await asyncio.wait_for(ws.recv(), 10)) == {"ready": True}
                     assert json.loads(await asyncio.wait_for(ws.recv(), 10)) == {"data": "$ "}
                     await ws.send(json.dumps({"cols": 100, "rows": 30}))
                     await ws.send(json.dumps({"data": "ls"}))
@@ -143,16 +161,57 @@ async def test_terminal_bridge(fake_colab, monkeypatch):
                     runtime = next(r for r in (await http.get("/api/runtimes?refresh=false")).json()
                                    if r["endpoint"] == endpoint)
                     assert runtime["terminals"] == 1 and runtime["busy"]
-                assert {"cols": 100, "rows": 30} in received
+                assert await asyncio.to_thread(closed.wait, 5)
+                assert received == [["set_size", 30, 100, 0, 0], ["stdin", "ls"]]
+                assert not manager.is_busy(endpoint)
 
                 # Foreign origins cannot open a terminal.
                 with pytest.raises(websockets.InvalidStatus):
                     async with websockets.connect(
-                        f"ws://127.0.0.1:{port}/api/runtimes/{endpoint}/terminal",
+                        terminal_url,
                         origin="https://evil.example",
                     ):
                         pass
-                await http.delete(f"/api/runtimes/{endpoint}")
         finally:
             server.should_exit = True
             await asyncio.to_thread(thread.join, 10)
+
+
+async def test_resources_decode_colab_prefix_and_sample_cpu(monkeypatch):
+    import httpx
+
+    from colabconnect.api import create_app
+    from colabconnect.colab_client import XSSI_PREFIX
+
+    manager = create_app().api.state.service.runtimes
+    memory = {"totalBytes": 16_000, "freeBytes": 4_000}
+    samples = iter(["cpu 10 0 10 80 0 0 0 0", "cpu 20 0 10 90 0 0 0 0"])
+
+    async def request(endpoint, method, path, *, track_activity, **kwargs):
+        assert endpoint == "cpu-test" and method == "GET"
+        assert not track_activity
+        if path == "/api/colab/resources":
+            return httpx.Response(200, text=XSSI_PREFIX + json.dumps({"memory": memory, "gpus": []}))
+        assert path == "/api/contents/proc/stat"
+        content = f"{next(samples)}\ncpu0 0 0 0 0\ncpu1 0 0 0 0\n"
+        return httpx.Response(200, json={"content": content}, request=httpx.Request("GET", "https://example.test"))
+
+    monkeypatch.setattr(manager, "_runtime_request", request)
+    first = await manager.resources("cpu-test", force=True)
+    second = await manager.resources("cpu-test", force=True)
+    assert first["memory"] == second["memory"] == memory
+    assert first["cpu"] == {"utilization": None, "cores": 2}
+    assert second["cpu"] == {"utilization": 0.5, "cores": 2}
+
+
+async def test_runtime_token_is_masked_in_http_logs():
+    import logging
+
+    from colabconnect.main import _RuntimeLogFormatter
+
+    record = logging.LogRecord("httpx", logging.INFO, __file__, 1, "HTTP Request: %s", (
+        "https://example.test/api?colab-runtime-proxy-token=synthetic.secret&authuser=0",
+    ), None)
+    output = _RuntimeLogFormatter().format(record)
+    assert "synthetic.secret" not in output
+    assert "colab-runtime-proxy-token=[masqué]&authuser=0" in output

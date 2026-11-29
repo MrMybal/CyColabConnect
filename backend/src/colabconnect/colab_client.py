@@ -203,24 +203,39 @@ class ColabClient:
 
     # -- Google Drive credential propagation (drive.mount) ------------------
 
-    async def propagate_drive_credentials(self, endpoint: str, dry_run: bool) -> dict[str, Any]:
+    async def drive_authorization_token(self, endpoint: str) -> str:
+        """Create one challenge, retained until its consent flow completes."""
         path = f"{TUN}/credentials-propagation/{endpoint}"
-        params = {
-            "authtype": "dfs_ephemeral",
-            "version": "2",
-            "dryrun": "true" if dry_run else "false",
-            "propagate": "true",
-            "record": "false",
+        first = await self.request("GET", path, params=self._drive_params(True))
+        token = first.get("token") if isinstance(first, dict) else None
+        if not isinstance(token, str) or not token:
+            raise ColabApiError("Google n’a pas fourni de demande d’autorisation Drive valide.")
+        return token
+
+    @staticmethod
+    def _drive_params(dry_run: bool) -> dict[str, str]:
+        return {
+            "authtype": "dfs_ephemeral", "version": "2",
+            "dryrun": "true" if dry_run else "false", "propagate": "true", "record": "false",
         }
-        first = await self.request("GET", path, params=params) or {}
+
+    async def propagate_drive_credentials(self, endpoint: str, dry_run: bool, *, token: str) -> dict[str, Any]:
+        # Consent is bound to this challenge. A new GET here would replace it
+        # and lose the authorization the user just approved in their browser.
+        path = f"{TUN}/credentials-propagation/{endpoint}"
         data = await self.request(
             "POST",
             path,
-            params=params,
-            headers={"x-goog-colab-token": first.get("token", "")},
+            params=self._drive_params(dry_run),
+            headers={"x-goog-colab-token": token},
             files={"file_id": (None, "empty.ipynb")},
         )
-        return data if isinstance(data, dict) else {}
+        # Google's final propagation can acknowledge success with an empty body.
+        if data is None and not dry_run:
+            return {"success": True}
+        if not isinstance(data, dict):
+            raise ColabApiError("Réponse d’autorisation Drive non reconnue. Relancez la cellule.")
+        return data
 
     def browser_url(self, endpoint: str) -> str:
         return (
