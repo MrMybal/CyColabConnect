@@ -1,6 +1,6 @@
 [project]
 name = "colabconnect"
-version = "0.4.0"
+version = "0.4.1"
 description = "Create, configure and run Google Colab notebooks from a local web UI, with a built-in MCP server"
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -15,6 +15,7 @@ dependencies = [
     "google-auth-oauthlib>=1.4.1",
     "httpx>=0.28.1",
     "keyring>=25.7.0",
+    "jsonschema>=4.23,<5",
     "msgpack>=1.1.0,<2",
     "nbformat>=5.11.1",
     "pydantic>=2.13.5",

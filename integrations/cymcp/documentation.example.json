@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "entries": [
+    {"id": "ai-guide", "title": "CyColabConnect AI guide", "uri": "colabconnect://documentation/ai", "kind": "ai", "format": "markdown", "mime_type": "text/markdown", "language": "en", "version": "0.4.1"},
+    {"id": "manual", "title": "Complete CyColabConnect manual", "uri": "http://127.0.0.1:8420/Documentation/Documentation.html#/en/overview", "kind": "app", "format": "cydoc", "mime_type": "text/html", "language": "en"},
+    {"id": "manual-content", "title": "Offline bilingual manual content", "uri": "colabconnect://documentation/manual", "kind": "app", "format": "json", "mime_type": "application/json", "description": "Complete CyDoc manifest, including authored page text; read with cy_resources_read and follow chunk links."}
+  ]
+}

@@ -19,6 +19,15 @@ function Invoke-Checked([string]$Command, [string[]]$Arguments) {
     & $Command @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Command failed ($LASTEXITCODE)" }
 }
+if (-not $env:COLABCONNECT_CYMCP_BUNDLE) {
+    $nativeArgs = @('-S', 'integrations/cymcp', '-B', 'build/native-release', '-DCYMCP_BUILD_CODE_MODE=ON', '-DBUILD_TESTING=OFF', '-DCMAKE_BUILD_TYPE=Release')
+    if ($env:COLABCONNECT_CYMCP_SOURCE_DIR) { $nativeArgs += "-DCOLABCONNECT_CYMCP_SOURCE_DIR=$env:COLABCONNECT_CYMCP_SOURCE_DIR" }
+    if ($env:CYMCP_QUICKJS_SOURCE_DIR) { $nativeArgs += "-DCYMCP_QUICKJS_SOURCE_DIR=$env:CYMCP_QUICKJS_SOURCE_DIR" }
+    Invoke-Checked 'cmake' $nativeArgs
+    Invoke-Checked 'cmake' @('--build', 'build/native-release', '--config', 'Release', '--parallel', '4')
+    Invoke-Checked 'cmake' @('--install', 'build/native-release', '--config', 'Release', '--prefix', 'build/native-install')
+    $env:COLABCONNECT_CYMCP_BUNDLE = "$root/build/native-install"
+}
 Push-Location backend
 try { Invoke-Checked 'uv' @('sync', '--locked', '--group', 'build') } finally { Pop-Location }
 $python = "$root/backend/.venv/Scripts/python.exe"

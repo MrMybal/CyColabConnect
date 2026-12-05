@@ -12,3 +12,4 @@ out/
 publisher.key
 /ComfyUI-*.ipynb
 /Qwen-Image-*.json
+/backend/src/colabconnect/native/

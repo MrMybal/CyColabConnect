@@ -5,7 +5,7 @@ description: Install or launch the application, sign in and check a small CPU ex
 section: Start here
 parent: overview
 order: 10
-revision: 5
+revision: 6
 previous: overview
 next: notebooks
 ---
@@ -44,9 +44,9 @@ From a Linux/macOS terminal, use **Ctrl+C** after saving your work and stopping 
 
 ## Linux installer and portable editions {#linux-portable}
 
-On Linux x64 with glibc 2.39 or later (built on Ubuntu 24.04), make the downloaded `*-linux-x64-setup.run` executable with `chmod +x`, then run it. For an unattended user installation: `./CyColabConnect-0.4.0-linux-x64-setup.run --silent --dir "$HOME/.local/opt/CyColabConnect"`. Start `CyColabConnect` from the installed directory or application menu. The graphical installer needs an X11/Wayland desktop; silent installation and the web application can run without one.
+On Linux x64 with glibc 2.39 or later (built on Ubuntu 24.04), make the downloaded `*-linux-x64-setup.run` executable with `chmod +x`, then run it. For an unattended user installation: `./CyColabConnect-0.4.1-linux-x64-setup.run --silent --dir "$HOME/.local/opt/CyColabConnect"`. Start `CyColabConnect` from the installed directory or application menu. The graphical installer needs an X11/Wayland desktop; silent installation and the web application can run without one.
 
-For a Debian/Ubuntu system package, run `sudo apt install ./CyColabConnect-0.4.0-linux-x64.deb`, then start `/opt/mrmybal.cycolabconnect/CyColabConnect`. No publisher APT repository is added. The `.deb` updater downloads a verified GitHub package and invokes APT; see [Linux formats](doc:cyinstaller#linux-packaging). Existing signed 0.3.x previews first need the [explicit trust migration](doc:cyinstaller#verification-migration).
+For a Debian/Ubuntu system package, run `sudo apt install ./CyColabConnect-0.4.1-linux-x64.deb`, then start `/opt/mrmybal.cycolabconnect/CyColabConnect`. No publisher APT repository is added. The `.deb` updater downloads a verified GitHub package and invokes APT; see [Linux formats](doc:cyinstaller#linux-packaging). Existing signed 0.3.x previews first need the [explicit trust migration](doc:cyinstaller#verification-migration).
 
 For a portable copy on either platform, extract the complete `*-portable.zip` into a writable folder and run `CyColabConnect.exe` (Windows) or `CyColabConnect` (Linux). On Linux preserve executable permissions when extracting; `unzip` does this. Move the entire folder together. Settings, notebooks and the bridge token use `UserData/config` inside that copy by default; its `_cyinstall` engine and `CyInstallerUpdate` launcher stay with it. No Python, uv or Node.js installation is required.
 

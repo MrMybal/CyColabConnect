@@ -162,32 +162,36 @@ def create_app() -> FastAPI:
         for target in targets:
             target.addHandler(handler)
         telemetry.write("INFO", "application", "Démarrage de ColabConnect")
-        async with mcp_app.lifespan(app):
-            if service.auth.status()["authenticated"]:
-                with contextlib.suppress(Exception):
-                    await service.runtimes.refresh()
-            await updater.confirm()
-            monitor = asyncio.create_task(service.monitor())
-            update_checker = asyncio.create_task(_check_updates_periodically())
-            sampler = asyncio.create_task(sample_resources())
-            async def stop_monitors():
-                for task in (monitor, update_checker, sampler):
-                    task.cancel()
-                await asyncio.gather(monitor, update_checker, sampler, return_exceptions=True)
-            app.state.stop_monitors = stop_monitors
-            try:
-                yield
-            finally:
-                pending = [monitor, update_checker, sampler, *tasks]
-                for task in pending:
-                    task.cancel()
-                await asyncio.gather(*pending, return_exceptions=True)
-                await service.aclose()
-                telemetry.write("INFO", "application", "Arrêt normal de ColabConnect")
-                for target in targets:
-                    target.removeHandler(handler)
-                bus.remove_recorder(telemetry.event)
-                await asyncio.to_thread(telemetry.close)
+        try:
+            async with mcp_app.lifespan(app):
+                if service.auth.status()["authenticated"]:
+                    with contextlib.suppress(Exception):
+                        await service.runtimes.refresh()
+                await updater.confirm()
+                monitor = asyncio.create_task(service.monitor())
+                update_checker = asyncio.create_task(_check_updates_periodically())
+                sampler = asyncio.create_task(sample_resources())
+                async def stop_monitors():
+                    for task in (monitor, update_checker, sampler):
+                        task.cancel()
+                    await asyncio.gather(monitor, update_checker, sampler, return_exceptions=True)
+                app.state.stop_monitors = stop_monitors
+                try:
+                    yield
+                finally:
+                    pending = [monitor, update_checker, sampler, *tasks]
+                    for task in pending:
+                        task.cancel()
+                    await asyncio.gather(*pending, return_exceptions=True)
+        finally:
+            # MCP sessions and native callbacks must stop before their service
+            # and journal are released.
+            await service.aclose()
+            telemetry.write("INFO", "application", "Arrêt normal de ColabConnect")
+            for target in targets:
+                target.removeHandler(handler)
+            bus.remove_recorder(telemetry.event)
+            await asyncio.to_thread(telemetry.close)
 
     app = FastAPI(title="ColabConnect", version=__version__, lifespan=lifespan)
     app.state.service = service

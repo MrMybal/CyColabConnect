@@ -50,7 +50,9 @@ def _serve(args: argparse.Namespace) -> None:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
 
     app = create_app()
-    server = ApplicationServer(uvicorn.Config(app, host=config.HOST, port=config.PORT, log_level=args.log_level))
+    # Keep one portable loop for the in-process native callbacks.
+    server = ApplicationServer(uvicorn.Config(app, host=config.HOST, port=config.PORT,
+                                             log_level=args.log_level, loop="asyncio"))
 
     from .windows_lifecycle import CloseWindow
 
@@ -102,10 +104,13 @@ def _serve(args: argparse.Namespace) -> None:
 
 
 def _mcp_stdio(args: argparse.Namespace) -> None:
-    from fastmcp.server import create_proxy
+    from .mcp_stdio import stdio_proxy
 
-    proxy = create_proxy(args.url, name="colabconnect")
-    proxy.run(show_banner=False)  # stdio transport
+    async def run():
+        async with stdio_proxy(args.url) as proxy:
+            await proxy.run_stdio_async(show_banner=False)
+
+    asyncio.run(run())
 
 
 def main() -> None:

@@ -8,6 +8,15 @@ previous=${2:-}
 test -x "$(dirname "$engine")/cyinstall-ui"
 test -f frontend/dist/index.html
 test -f Documentation/Documentation.html
+if [ -z "${COLABCONNECT_CYMCP_BUNDLE:-}" ]; then
+    native_args=(-S integrations/cymcp -B build/native-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCYMCP_BUILD_CODE_MODE=ON -DBUILD_TESTING=OFF)
+    if [ -n "${COLABCONNECT_CYMCP_SOURCE_DIR:-}" ]; then native_args+=("-DCOLABCONNECT_CYMCP_SOURCE_DIR=$COLABCONNECT_CYMCP_SOURCE_DIR"); fi
+    if [ -n "${CYMCP_QUICKJS_SOURCE_DIR:-}" ]; then native_args+=("-DCYMCP_QUICKJS_SOURCE_DIR=$CYMCP_QUICKJS_SOURCE_DIR"); fi
+    cmake "${native_args[@]}"
+    cmake --build build/native-release --parallel 4
+    cmake --install build/native-release --prefix build/native-install
+    export COLABCONNECT_CYMCP_BUNDLE="$root/build/native-install"
+fi
 uv sync --project backend --locked --group build
 verify=(scripts/verify_cyinstaller.py --engine "$engine" --platform linux-x64)
 if [ -n "$previous" ]; then verify+=(--previous "$previous"); fi

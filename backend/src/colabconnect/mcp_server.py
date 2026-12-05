@@ -123,7 +123,7 @@ class ActivityMiddleware(Middleware):
         session_id = self._session(context)
         notebook_id = args.get("notebook_id")
         self.connections.start(session_id, call_id, name, notebook_id)
-        _record(call_id, tool=name, arguments=_short(args), status="running", notebook_id=notebook_id, session_id=session_id)
+        _record(call_id, tool=name, arguments={} if name.startswith("cy_") else _short(args), status="running", notebook_id=notebook_id, session_id=session_id)
         try:
             result = await call_next(context)
         except asyncio.CancelledError:
@@ -168,7 +168,7 @@ def _result_content(result: ExecutionResult, header: str = "") -> list[Any]:
     return content
 
 
-def create_mcp(service: ColabService) -> FastMCP:
+def create_mcp(service: ColabService, *, mode: str | None = None) -> FastMCP:
     mcp = FastMCP("colabconnect", instructions=INSTRUCTIONS)
     mcp.connections = McpConnections()
     mcp.add_middleware(ActivityMiddleware(mcp.connections))
@@ -445,4 +445,5 @@ def create_mcp(service: ColabService) -> FastMCP:
         """URL that opens the Colab web UI attached to this notebook's runtime."""
         return service.client.browser_url(_endpoint(notebook_id))
 
-    return mcp
+    from .mcp_gateway import wrap_mcp
+    return wrap_mcp(mcp, mode)

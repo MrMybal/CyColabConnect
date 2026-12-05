@@ -20,6 +20,18 @@ class ApplicationServer(uvicorn.Server):
         super().__init__(config)
         self.request_close = request_close
 
+    async def _wait_tasks_to_complete(self) -> None:
+        connections = list(self.server_state.connections)
+        try:
+            await super()._wait_tasks_to_complete()
+        finally:
+            # A partial HTTP request may own a transport without an ASGI task.
+            # Once the drain deadline cancels this phase, close those sockets
+            # too, before MCP lifespan cleanup waits for their peer to leave.
+            for connection in connections:
+                if transport := getattr(connection, "transport", None):
+                    transport.abort()
+
     def handle_exit(self, sig, frame):
         # CyInstaller uses SIGTERM on Linux and WM_CLOSE on Windows.
         if os.name != "nt" and sig == signal.SIGTERM and self.request_close and self.request_close():

@@ -5,7 +5,7 @@ description: Construire les distributions en mode GitHub, migrer les données et
 section: Installation et mises à jour
 parent: updates
 order: 80
-sourceRevision: 4
+sourceRevision: 5
 previous: updates
 next: configuration
 ---
@@ -34,7 +34,7 @@ Aucune clé ni workflow de signature n’est utilisé. Le script construit l’i
 
 ```bash
 scripts/package-linux.sh <cyinstall-linux> [update-GitHub-précédent.json]
-python scripts/assemble_release.py --engine <cyinstall> --version 0.4.0 out/v0.4.0-win-x64 out/v0.4.0-linux-x64
+python scripts/assemble_release.py --engine <cyinstall> --version 0.4.1 out/v0.4.1-win-x64 out/v0.4.1-linux-x64
 ```
 
 `scripts/release.ps1` coordonne aussi l’assemblage ; son option explicite `-Publish` nécessite une CLI `gh` authentifiée. Publiez tous les installateurs, archives portables complètes, payloads de mise à jour, moteurs, `cyinstaller.json`, `update.json` et `SHA256SUMS.txt` générés. Une release en mode GitHub n’a pas de `update.json.sig`. Compilation et vérification s’effectuent localement ; GitHub Actions n’est pas nécessaire.
@@ -75,7 +75,7 @@ Testez les vrais setups et archives portables, le refus d’une empreinte altér
 Le setup `.run` permet une installation utilisateur. Le `.deb` installe le paquet `cycolabconnect` dans `/opt/mrmybal.cycolabconnect` :
 
 ```bash
-sudo apt install ./CyColabConnect-0.4.0-linux-x64.deb
+sudo apt install ./CyColabConnect-0.4.1-linux-x64.deb
 /opt/mrmybal.cycolabconnect/CyColabConnect
 ```
 

@@ -5,7 +5,7 @@ description: Installer ou lancer l’application, se connecter et vérifier une 
 section: Pour commencer
 parent: overview
 order: 10
-sourceRevision: 5
+sourceRevision: 6
 previous: overview
 next: notebooks
 ---
@@ -44,9 +44,9 @@ Depuis un terminal Linux/macOS, utilisez **Ctrl+C** après avoir enregistré le 
 
 ## Installateur Linux et éditions portables {#linux-portable}
 
-Sous Linux x64 avec glibc 2.39 ou ultérieure (compilation sur Ubuntu 24.04), rendez le `*-linux-x64-setup.run` téléchargé exécutable avec `chmod +x`, puis lancez-le. Pour une installation utilisateur silencieuse : `./CyColabConnect-0.4.0-linux-x64-setup.run --silent --dir "$HOME/.local/opt/CyColabConnect"`. Lancez `CyColabConnect` depuis le dossier installé ou le menu des applications. L’installateur graphique nécessite un bureau X11/Wayland ; l’installation silencieuse et l’application web peuvent fonctionner sans bureau.
+Sous Linux x64 avec glibc 2.39 ou ultérieure (compilation sur Ubuntu 24.04), rendez le `*-linux-x64-setup.run` téléchargé exécutable avec `chmod +x`, puis lancez-le. Pour une installation utilisateur silencieuse : `./CyColabConnect-0.4.1-linux-x64-setup.run --silent --dir "$HOME/.local/opt/CyColabConnect"`. Lancez `CyColabConnect` depuis le dossier installé ou le menu des applications. L’installateur graphique nécessite un bureau X11/Wayland ; l’installation silencieuse et l’application web peuvent fonctionner sans bureau.
 
-Pour un paquet système Debian/Ubuntu, lancez `sudo apt install ./CyColabConnect-0.4.0-linux-x64.deb`, puis `/opt/mrmybal.cycolabconnect/CyColabConnect`. Aucun dépôt APT éditeur n’est ajouté. L’updater `.deb` télécharge un paquet GitHub vérifié et appelle APT ; voir les [formats Linux](doc:cyinstaller#linux-packaging). Les préversions signées 0.3.x nécessitent d’abord la [migration de confiance explicite](doc:cyinstaller#verification-migration).
+Pour un paquet système Debian/Ubuntu, lancez `sudo apt install ./CyColabConnect-0.4.1-linux-x64.deb`, puis `/opt/mrmybal.cycolabconnect/CyColabConnect`. Aucun dépôt APT éditeur n’est ajouté. L’updater `.deb` télécharge un paquet GitHub vérifié et appelle APT ; voir les [formats Linux](doc:cyinstaller#linux-packaging). Les préversions signées 0.3.x nécessitent d’abord la [migration de confiance explicite](doc:cyinstaller#verification-migration).
 
 Pour une copie portable sur l’une des deux plateformes, extrayez le `*-portable.zip` entier dans un dossier accessible en écriture et lancez `CyColabConnect.exe` (Windows) ou `CyColabConnect` (Linux). Sous Linux, préservez les droits d’exécution à l’extraction ; `unzip` le fait. Déplacez le dossier entier. Réglages, notebooks et jeton du pont utilisent par défaut `UserData/config` dans cette copie ; le moteur `_cyinstall` et le lanceur `CyInstallerUpdate` restent avec elle. Aucune installation de Python, uv ou Node.js n’est nécessaire.
 

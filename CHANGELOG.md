@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.1] - 2026-12-05
+<!-- cyinstaller: severity=recommended -->
+
+- Default embedded Code Mode and on-demand AI/manual documentation in Windows and Linux packages.
+- Use the portable asyncio loop for consistent packaged shutdown with idle MCP and HTTP connections.
+- Synchronize the official CyInstaller 0.1.1 engine pins with the published distribution, preserving GitHub verification and existing data paths.
+- In-process CyMCPSDK 0.8.0 gateway: all 27 operations with searchable categories and deferred schemas, native paginated result grep, configurable lazy documentation, and embedded Code Mode.
+- Preserve the original MCP mode without a native dependency; retain schemas, local transport restrictions, cancellation and session-owned results.
+- Add shared application-owned CyInsight captures with static, payload-free trace labels, native packaging and integration tests.
+
 ## [0.4.0] - 2026-11-29
 <!-- cyinstaller: severity=recommended -->
 

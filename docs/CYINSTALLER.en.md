@@ -30,7 +30,7 @@ No signing key or signing workflow is used. The script builds the interface, doc
 
 ```bash
 scripts/package-linux.sh <linux-cyinstall> [previous-GitHub-update.json]
-python scripts/assemble_release.py --engine <cyinstall> --version 0.4.0 out/v0.4.0-win-x64 out/v0.4.0-linux-x64
+python scripts/assemble_release.py --engine <cyinstall> --version 0.4.1 out/v0.4.1-win-x64 out/v0.4.1-linux-x64
 ```
 
 `scripts/release.ps1` also coordinates assembly; its explicit `-Publish` option requires an authenticated `gh` CLI. Publish every generated installer, complete portable archive, updater payload, engine archive, `cyinstaller.json`, `update.json` and `SHA256SUMS.txt`. A GitHub-mode release has no `update.json.sig`. All compilation and verification run locally; GitHub Actions is unnecessary.
@@ -83,7 +83,7 @@ Test actual setup and portable files, hash-mismatch refusal, a higher-version Gi
 The `.run` setup supports a user installation. The `.deb` installs package `cycolabconnect` under `/opt/mrmybal.cycolabconnect`:
 
 ```bash
-sudo apt install ./CyColabConnect-0.4.0-linux-x64.deb
+sudo apt install ./CyColabConnect-0.4.1-linux-x64.deb
 /opt/mrmybal.cycolabconnect/CyColabConnect
 ```
 

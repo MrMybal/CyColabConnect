@@ -11,7 +11,7 @@
     </td>
     <td width="300" align="right" valign="top">
       <sub>Licence de l’application</sub><br><a href="LICENSE"><strong>GPL-3.0-or-later</strong></a><br><br>
-      <sub>Version des sources</sub><br><a href="CHANGELOG.md"><strong>0.4.0</strong></a><br>
+      <sub>Version des sources</sub><br><a href="CHANGELOG.md"><strong>0.4.1</strong></a><br>
       <sub>Windows x64 · Linux x64</sub>
     </td>
   </tr>
@@ -37,7 +37,7 @@ rubriques. Téléchargez ou copiez le dossier `Documentation` entier, puis ouvre
 `Documentation.html` pour le consulter hors ligne. Depuis l’application, **Aide**
 ou **F1** ouvre le sujet du panneau courant, également avant la connexion Google.
 
-Version des sources : **0.4.0** ; voir les [changements](CHANGELOG.md) et les
+Version des sources : **0.4.1** ; voir les [changements](CHANGELOG.md) et les
 [limites connues](Documentation/Documentation.html#/fr/overview/limits).
 
 ---
@@ -46,8 +46,8 @@ Version des sources : **0.4.0** ; voir les [changements](CHANGELOG.md) et les
 
 | Plateforme | Installateur | Portable |
 | --- | --- | --- |
-| Windows x64 | [Setup hors ligne](https://github.com/MrMybal/CyColabConnect/releases/download/v0.4.0/CyColabConnect-0.4.0-win-x64-setup.exe) | [ZIP portable complet](https://github.com/MrMybal/CyColabConnect/releases/download/v0.4.0/CyColabConnect-0.4.0-win-x64-portable.zip) |
-| Linux x64 | [.run hors ligne](https://github.com/MrMybal/CyColabConnect/releases/download/v0.4.0/CyColabConnect-0.4.0-linux-x64-setup.run) · [Debian .deb](https://github.com/MrMybal/CyColabConnect/releases/download/v0.4.0/CyColabConnect-0.4.0-linux-x64.deb) | [ZIP portable complet](https://github.com/MrMybal/CyColabConnect/releases/download/v0.4.0/CyColabConnect-0.4.0-linux-x64-portable.zip) |
+| Windows x64 | [Setup hors ligne](https://github.com/MrMybal/CyColabConnect/releases/download/v0.4.1/CyColabConnect-0.4.1-win-x64-setup.exe) | [ZIP portable complet](https://github.com/MrMybal/CyColabConnect/releases/download/v0.4.1/CyColabConnect-0.4.1-win-x64-portable.zip) |
+| Linux x64 | [.run hors ligne](https://github.com/MrMybal/CyColabConnect/releases/download/v0.4.1/CyColabConnect-0.4.1-linux-x64-setup.run) · [Debian .deb](https://github.com/MrMybal/CyColabConnect/releases/download/v0.4.1/CyColabConnect-0.4.1-linux-x64.deb) | [ZIP portable complet](https://github.com/MrMybal/CyColabConnect/releases/download/v0.4.1/CyColabConnect-0.4.1-linux-x64-portable.zip) |
 
 Les téléchargements utilisent GitHub par HTTPS et les empreintes SHA-256 publiées, sans signature cryptographique de l’éditeur. Les préversions locales signées 0.3.x nécessitent une [réinstallation explicite](Documentation/Documentation.html#/fr/cyinstaller/verification-migration) ; leur updater normal doit refuser cette baisse de confiance. Conservez une sauvegarde des données.
 
@@ -104,6 +104,9 @@ Les binaires Linux x64 ciblent Ubuntu 24.04 / glibc 2.39+. Utilisez l’installa
 - **Google Drive** : `drive.mount()` fonctionne ; l'app affiche le lien d'autorisation.
 - **MCP** : 27 outils (notebooks, cellules, exécution, shell, pip, runtimes, fichiers,
   arrêt auto) + fil d'activité dans l'interface.
+- **CyMCPSDK 0.8.0 activé dans les paquets distribués** : découverte à la demande, catégories,
+  grep natif paginé des résultats conservés, index documentaire et enchaînement
+  des API avec Code Mode embarqué. Voir la [configuration et les exemples](integrations/cymcp/README.md).
 
 Le [parcours guidé](Documentation/Documentation.html#/fr/quickstart) propose une première
 exécution CPU, puis un [tutoriel CSV](Documentation/Documentation.html#/fr/files/tutorial).

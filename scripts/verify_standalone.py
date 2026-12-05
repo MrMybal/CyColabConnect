@@ -69,8 +69,17 @@ async def verify_stdio(info: dict, env: dict, port: int) -> None:
     transport = StdioTransport(command["command"], command["args"], env=env)
     async with Client(transport) as client:
         tools = await client.list_tools()
-        assert {"list_notebooks", "run_code", "upload_file"}.issubset({tool.name for tool in tools})
-        await client.call_tool("list_notebooks", {})
+        names = {tool.name for tool in tools}
+        assert names == {"cy_tools_search", "cy_tools_describe", "cy_tools_call", "cy_tools_execute", "cy_resources_read", "cy_resources_grep"}, names
+        categories = (await client.call_tool("cy_tools_search", {"view": "categories"})).structured_content
+        assert categories["total_functions"] == 27
+        documents = (await client.call_tool("cy_tools_search", {"view": "documentation"})).structured_content
+        assert documents["total_documents"] == 4
+        assert any(item["kind"] == "ai" and item["readable"] for item in documents["documentation"])
+        result = await client.call_tool("cy_tools_execute", {
+            "code": "const values = await tools.call('notebooks.list_notebooks', {}); const status = await tools.call('account.colab_status', {}); return {notebooks: values, authenticated: status.auth.authenticated};"})
+        assert result.structured_content["calls"] == 2
+        await client.call_tool("cy_resources_read", {"uri": "colabconnect://documentation/ai"})
 
 
 async def save_and_close(pid: int, port: int) -> None:
@@ -105,7 +114,7 @@ async def verify_quit_with_idle_clients(process: subprocess.Popen, port: int) ->
     # Keep a real MCP SSE session and an unfinished HTTP request open while
     # quitting. Closing the UI alone does not exercise these connections.
     async with Client(f"http://127.0.0.1:{port}/mcp", mode="legacy") as client:
-        await client.call_tool("list_notebooks", {})
+        await client.call_tool("cy_tools_call", {"name": "notebooks.list_notebooks"})
         _, writer = await asyncio.open_connection("127.0.0.1", port)
         writer.write(f"GET /api/info HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n".encode())
         await writer.drain()
@@ -130,6 +139,8 @@ def main():
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     env = {**os.environ, "COLABCONNECT_HOME": str(root), "COLABCONNECT_PORT": str(port)}
+    for name in ("COLABCONNECT_CYMCP_LIBRARY", "COLABCONNECT_MCP_MODE", "COLABCONNECT_MCP_DOCUMENTATION", "COLABCONNECT_MCP_TRACE_FILE"):
+        env.pop(name, None)
     proc = subprocess.Popen([str(args.executable.resolve()), "--no-browser"], env=env)
     try:
         for _ in range(200):

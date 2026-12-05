@@ -19,3 +19,7 @@ backend/src/colabconnect/oauth_client.json is the public Google Cloud SDK OAuth
 
 "Google" and "Colab" are trademarks of Google LLC. This project is not affiliated
 with or endorsed by Google.
+
+Optional native MCP integration uses CyMCPSDK 0.8.0 (MIT), with QuickJS-NG
+(MIT) when Code Mode is built and shared CyInsightLib 0.1.1 (MIT) when tracing
+is enabled. Their notices and licenses are distributed under native/licenses.

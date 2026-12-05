@@ -5,7 +5,7 @@ This file is for assistants working on the application's documentation. The huma
 ```json
 {
   "application": "CyColabConnect",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "entry": "Documentation.html",
   "manifest": "DocData/manifest.json",
   "defaultLocale": "en",
@@ -45,7 +45,7 @@ Use Documentation.html#/LOCALE/PAGE/ANCHOR for contextual help, with correctly e
 
 ## CyColabConnect-specific guidance
 
-The host is CyColabConnect 0.4.0, not CyDoc 0.2.0. Read the application README
+The host is CyColabConnect 0.4.1, not CyDoc 0.2.0. Read the application README
 and current source before changing claims. The application license is
 GPL-3.0-or-later; retain the separate CyDoc MIT notice.
 
@@ -102,3 +102,11 @@ never a publisher signing key or a release asset. Keep all test data and reports
 under ignored `build/` directories or the operating system's temporary test
 directory. It must not change the host trust store,
 network configuration, publisher APT sources, or an existing installation.
+
+The optional CyMCPSDK integration is in `integrations/cymcp` and
+`backend/src/colabconnect/mcp_gateway.py`. Read its README for build/runtime
+options. Keep the SDK and QuickJS commits pinned, native callbacks in process,
+schemas validated in both gateways, session-owned resource handles and
+cooperative cancellation. The documentation index is metadata only; register
+the two trusted application resources explicitly and load bodies on first read.
+Keep CyInsight sessions application-owned and trace labels static.
